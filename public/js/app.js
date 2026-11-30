@@ -107,7 +107,7 @@ async function entrar() {
   }
   $('#rapido').classList.remove('oculto'); $('#abas').classList.remove('oculto');
   const p = new URLSearchParams(location.search);
-  if (p.get('q')) { $('#entrada-rapida').value = p.get('q'); atualizarPrevia(); setTimeout(() => $('#entrada-rapida').focus(), 300); }
+  if (p.get('q')) setTimeout(() => abrirNovo({ texto: p.get('q'), semFoco: true }), 200);
   if (p.get('aba')) S.aba = p.get('aba');
   render();
   if (p.get('ev')) { const ev = S.eventos.find((e) => e.id === p.get('ev')); if (ev) abrirDetalhe(ev, p.get('d') || ev.date); }
@@ -192,12 +192,20 @@ function vistaHoje() {
     const ini = prox.ev.time ? localParaMs(prox.data, prox.ev.time) : null;
     const falta = ini ? Math.round((ini - Date.now()) / 60000) : null;
     const cat = CATEGORIAS[prox.ev.category] || CATEGORIAS.outro;
-    const txtFalta = falta == null ? fmtData(prox.data, hoje) : falta <= 0 ? '<strong>Acontecendo agora</strong>' : `<strong>${fmtFalta(falta).replace(/^em/, 'Em')}</strong> · ${fmtData(prox.data, hoje)} às ${fmtHora(prox.ev.time)}`;
+    const txtFalta = falta == null ? fmtData(prox.data, hoje) : falta <= 0 ? '<strong>Acontecendo agora</strong>' : falta >= 1440 ? `<strong>${fmtData(prox.data, hoje)}</strong> às ${fmtHora(prox.ev.time)}` : `<strong>${fmtFalta(falta).replace(/^em/, 'Em')}</strong> · ${fmtData(prox.data, hoje)} às ${fmtHora(prox.ev.time)}`;
     html += `<button class="proximo ${prox.ev.who} ev-abrir" data-id="${prox.ev.id}" data-d="${prox.data}" style="display:block;width:100%;text-align:left;border-top:0;border-right:0;border-bottom:0">
       <div class="falta">Próximo · ${txtFalta}</div>
       <h2>${cat.emoji} ${esc(prox.ev.title)}</h2>
       <div class="det">${esc(nomeQuem(prox.ev.who, n))}${prox.ev.location ? ' · ' + esc(prox.ev.location) : ''}</div>
     </button>`;
+  }
+  if (!S.eventos.length) {
+    const ex = ['Culto domingo 18h toda semana', `Célula quarta 20h pra ${n.b}`, 'Reunião de obreiros amanhã 20h', `Jantar com ${S.eu === 'a' ? n.b : n.a} sábado 20h`];
+    html += `<section class="convite">
+      <h2>Vamos montar a agenda de vocês</h2>
+      <p>Toque em <strong>Marcar na agenda</strong>, lá embaixo, ou comece por um destes:</p>
+      <div class="exemplos">${ex.map((t) => `<button data-exemplo="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    </section>`;
   }
   html += diaHTML(hoje, 'Hoje', evs, true);
   html += diaHTML(addDays(hoje, 1), 'Amanhã', evs, true);
@@ -211,9 +219,9 @@ function diaHTML(data, titulo, evs, mostrarVazio) {
   const lista = ocorrencias(evs, data, data);
   const { d, m } = parseYmd(data);
   const tit = titulo || `${DIAS[weekday(data)].replace(/^./, (c) => c.toUpperCase())}`;
-  let html = `<section class="dia"><div class="dia-cab"><h3>${esc(tit)}</h3><span>${DIAS_CURTO[weekday(data)]}, ${d}/${String(m).padStart(2, '0')}</span></div>`;
+  let html = `<section class="dia"><div class="dia-cab"><h3>${esc(tit)}</h3><span>${DIAS_CURTO[weekday(data)]}, ${d}/${String(m).padStart(2, '0')}<button class="mais-dia" data-novo="${data}" aria-label="Marcar em ${d}/${m}">+</button></span></div>`;
   if (!lista.length) {
-    return html + (mostrarVazio ? `<p class="dia-livre">Nenhum compromisso. Dia livre para descansar e estar em família.</p>` : '') + '</section>';
+    return html + (mostrarVazio ? `<button class="dia-livre" data-novo="${data}">Nenhum compromisso. <u>Marcar algo</u></button>` : '') + '</section>';
   }
   html += `<div class="raias"><div class="nomes"><div></div><div><i class="ponto a"></i>${esc(n.a)}</div><div><i class="ponto b"></i>${esc(n.b)}</div></div>`;
   for (const o of lista) html += linhaEvento(o, hoje);
@@ -309,6 +317,8 @@ function vistaAjustes() {
 
 function ligarEventosVista() {
   const app = $('#app');
+  app.querySelectorAll('[data-novo]').forEach((b) => b.onclick = () => abrirNovo({ date: b.dataset.novo }));
+  app.querySelectorAll('[data-exemplo]').forEach((b) => b.onclick = () => abrirNovo({ texto: b.dataset.exemplo, semFoco: true }));
   app.querySelectorAll('[data-filtro]').forEach((b) => b.onclick = () => { S.filtro = b.dataset.filtro; LS.set('filtro', S.filtro); render(); });
   app.querySelectorAll('.ev-abrir').forEach((b) => b.onclick = () => { const ev = S.eventos.find((e) => e.id === b.dataset.id); if (ev) abrirDetalhe(ev, b.dataset.d); });
   app.querySelectorAll('[data-semana]').forEach((b) => b.onclick = () => { S.semanaRef = b.dataset.semana === 'hoje' ? null : addDays(S.semanaRef, +b.dataset.semana); render(); });
@@ -327,42 +337,103 @@ function ligarEventosVista() {
 
 document.querySelectorAll('.abas button').forEach((b) => b.onclick = () => { S.aba = b.dataset.aba; if (S.aba === 'semana') S.semanaRef = null; if (S.aba === 'mes') { S.mesRef = null; S.diaSel = null; } render(); scrollTo(0, 0); });
 
-// ---------------- Registro rápido ----------------
-const entrada = $('#entrada-rapida');
-let rascunho = null, salvando = false;
-function atualizarPrevia() {
-  const txt = entrada.value;
-  $('#btn-salvar').disabled = !txt.trim();
-  if (!txt.trim()) { $('#previa').innerHTML = ''; rascunho = null; return; }
-  const ant = rascunho;
-  rascunho = interpretar(txt, { hoje: agora().data, eu: S.eu, nomes: nomes() });
-  if (ant?._quemManual) { rascunho.who = ant.who; rascunho._quemManual = true; }
-  desenharPrevia();
-}
-function desenharPrevia() {
-  const r = rascunho, n = nomes(), cat = CATEGORIAS[r.category];
-  const lem = r.reminders.length ? r.reminders.map(fmtAntes).join(', ') : 'sem lembrete';
-  $('#previa').innerHTML = `
-    <span class="chip titulo">${cat.emoji} ${esc(r.title || 'Sem título')}</span>
-    <button type="button" class="chip" data-p="data">${fmtData(r.date, agora().data)}${r.time ? ' · ' + fmtHora(r.time) + (r.end_time ? '–' + fmtHora(r.end_time) : '') : ' · dia todo'}</button>
-    <button type="button" class="chip ${r.who}" data-p="quem" aria-label="Trocar quem participa"><i class="ponto ${r.who}"></i>${esc(r.who === 'ambos' ? 'Juntos' : n[r.who])}</button>
-    ${r.recur !== 'none' ? `<span class="chip">↻ ${RECUR_NOMES[r.recur]}</span>` : ''}
-    ${r.location ? `<span class="chip">📍 ${esc(r.location)}</span>` : ''}
-    <button type="button" class="chip" data-p="mais">🔔 ${lem}</button>`;
-  $('#previa').querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
-    if (b.dataset.p === 'quem') { const ord = ['a', 'b', 'ambos']; rascunho.who = ord[(ord.indexOf(rascunho.who) + 1) % 3]; rascunho._quemManual = true; desenharPrevia(); }
-    else abrirFormulario({ ...rascunho }, null, true);
+// ---------------- Marcar compromisso (toque rápido) ----------------
+const ATALHOS = [
+  { cat: 'culto', titulo: 'Culto', quem: 'ambos' },
+  { cat: 'celula', titulo: 'Célula' },
+  { cat: 'reuniao', titulo: 'Reunião' },
+  { cat: 'aconselhamento', titulo: 'Aconselhamento' },
+  { cat: 'visita', titulo: 'Visita' },
+  { cat: 'ministracao', titulo: 'Ministração' },
+  { cat: 'pessoal', titulo: '' },
+  { cat: 'familia', titulo: '' },
+];
+const HORAS = ['07:00', '09:00', '10:00', '12:00', '14:00', '15:00', '17:00', '19:00', '19:30', '20:00'];
+let salvando = false;
+
+function abrirNovo(inicial = {}) {
+  const hoje = agora().data;
+  const n = nomes();
+  // m = campos tocados à mão; a frase digitada não sobrescreve esses
+  const m = {};
+  let r = { title: '', date: inicial.date || hoje, time: null, end_time: null, who: S.eu, category: 'outro', location: '', recur: 'none', reminders: [], notes: '' };
+  const lembretesPadrao = () => (r.time ? [...(LEMBRETE_PADRAO[r.category] || [30])] : []);
+  r.reminders = lembretesPadrao();
+  const dias = Array.from({ length: 8 }, (_, i) => addDays(hoje, i));
+  const rotuloDia = (d) => (d === hoje ? 'Hoje' : d === addDays(hoje, 1) ? 'Amanhã' : `${DIAS_CURTO[weekday(d)].replace(/^./, (c) => c.toUpperCase())} ${parseYmd(d).d}`);
+
+  abrirFolha(`
+    <h2>Marcar na agenda</h2>
+    <label class="campo" style="margin-top:12px"><span>O quê? Escreva ou toque no microfone do teclado para falar</span>
+      <input id="n-texto" type="text" enterkeyhint="done" autocomplete="off" placeholder="Ex.: culto quinta 19h30"></label>
+    <div class="campo"><span>Tipo</span><div class="opcoes" id="n-tipo">${ATALHOS.map((a) => `<button type="button" data-v="${a.cat}">${CATEGORIAS[a.cat].emoji} ${CATEGORIAS[a.cat].nome}</button>`).join('')}</div></div>
+    <div class="campo"><span>Dia</span><div class="rolar" id="n-dia">${dias.map((d) => `<button type="button" data-v="${d}">${rotuloDia(d)}</button>`).join('')}<label class="outro-dia">📅 Outro<input type="date" id="n-data"></label></div></div>
+    <div class="campo"><span>Horário</span><div class="rolar" id="n-hora"><button type="button" data-v="">Dia todo</button>${HORAS.map((h) => `<button type="button" data-v="${h}">${fmtHora(h)}</button>`).join('')}<label class="outro-dia">🕐 Outro<input type="time" id="n-time"></label></div></div>
+    <div class="campo"><span>Quem vai</span><div class="seg" id="n-quem"><button type="button" data-v="a"><i class="ponto a"></i>${esc(n.a)}</button><button type="button" data-v="b"><i class="ponto b"></i>${esc(n.b)}</button><button type="button" data-v="ambos"><i class="ponto ambos"></i>Juntos</button></div></div>
+    <div class="resumo-novo" id="n-resumo"></div>
+    <div class="acoes fixas"><button class="btn prim largo" id="n-salvar">Salvar</button><button class="btn" id="n-mais">Mais opções</button></div>
+  `, (f) => {
+    const texto = $('#n-texto', f);
+    const desenhar = () => {
+      f.querySelectorAll('#n-tipo button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === r.category));
+      f.querySelectorAll('#n-dia button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === r.date));
+      f.querySelectorAll('#n-hora button').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.v || null) === r.time));
+      f.querySelectorAll('#n-quem button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === r.who));
+      const fora = !dias.includes(r.date), foraH = r.time && !HORAS.includes(r.time);
+      $('.outro-dia', f).classList.toggle('ativo', fora);
+      $('#n-hora .outro-dia', f).classList.toggle('ativo', !!foraH);
+      const cat = CATEGORIAS[r.category];
+      const titulo = r.title || (r.category !== 'outro' ? cat.nome : '');
+      const partes = [
+        `${fmtData(r.date, hoje)}${r.time ? ' às ' + fmtHora(r.time) + (r.end_time ? ' até ' + fmtHora(r.end_time) : '') : ', dia todo'}`,
+        r.who === 'ambos' ? `${n.a} e ${n.b}` : n[r.who],
+        r.recur !== 'none' ? RECUR_NOMES[r.recur] : '',
+        r.location ? '📍 ' + r.location : '',
+        r.reminders.length ? '🔔 ' + r.reminders.map(fmtAntes).join(' e ') : '🔕 sem lembrete',
+      ].filter(Boolean);
+      $('#n-resumo', f).innerHTML = titulo
+        ? `<strong>${cat.emoji} ${esc(titulo)}</strong><span>${esc(partes.join(' · '))}</span>`
+        : `<span>Escreva o que é, ou toque num tipo.</span>`;
+      $('#n-salvar', f).disabled = !titulo;
+      f.querySelectorAll('.rolar button[aria-pressed=true], .outro-dia.ativo').forEach((b) => b.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    };
+    const aplicarTexto = () => {
+      const t = texto.value;
+      const p = interpretar(t, { hoje, eu: S.eu, nomes: n });
+      r.title = p.title;
+      if (p.category !== 'outro' && !m.category) r.category = p.category;
+      if (p._dataExplicita && !m.date) r.date = p.date;
+      if (p.time && !m.time) { r.time = p.time; r.end_time = p.end_time; }
+      if ((p._quemExplicito || p.category === 'culto') && !m.who) r.who = p.who;
+      r.recur = p.recur; r.location = p.location;
+      r.reminders = /lembr|avis|alerta|sem (lembrete|aviso)/i.test(t) ? p.reminders : lembretesPadrao();
+      desenhar();
+    };
+    texto.addEventListener('input', aplicarTexto);
+    texto.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); texto.blur(); } });
+    f.querySelectorAll('#n-tipo button').forEach((b) => b.onclick = () => {
+      const a = ATALHOS.find((x) => x.cat === b.dataset.v);
+      r.category = a.cat; m.category = true;
+      if (a.quem && !m.who) r.who = a.quem;
+      r.reminders = lembretesPadrao(); desenhar();
+      if (!r.title && !a.titulo) texto.focus();
+    });
+    f.querySelectorAll('#n-dia button').forEach((b) => b.onclick = () => { r.date = b.dataset.v; m.date = true; desenhar(); });
+    $('#n-data', f).onchange = (e) => { if (e.target.value) { r.date = e.target.value; m.date = true; desenhar(); } };
+    f.querySelectorAll('#n-hora button').forEach((b) => b.onclick = () => { r.time = b.dataset.v || null; r.end_time = null; m.time = true; r.reminders = lembretesPadrao(); desenhar(); });
+    $('#n-time', f).onchange = (e) => { if (e.target.value) { r.time = e.target.value; m.time = true; r.reminders = lembretesPadrao(); desenhar(); } };
+    f.querySelectorAll('#n-quem button').forEach((b) => b.onclick = () => { r.who = b.dataset.v; m.who = true; desenhar(); });
+    const final = () => ({ ...r, title: r.title || CATEGORIAS[r.category].nome });
+    $('#n-mais', f).onclick = () => { const d = final(); fecharFolha(); setTimeout(() => abrirFormulario(d, null), 270); };
+    $('#n-salvar', f).onclick = async () => {
+      if (salvando) return; salvando = true;
+      try { const d = final(); fecharFolha(); await salvarNovo(d); } finally { salvando = false; }
+    };
+    if (inicial.texto) { texto.value = inicial.texto; aplicarTexto(); } else desenhar();
+    if (!inicial.semFoco) setTimeout(() => texto.focus(), 320);
   });
 }
-entrada.addEventListener('input', atualizarPrevia);
-$('#form-rapido').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!rascunho || salvando) return;
-  if (!rascunho.title) { abrirFormulario({ ...rascunho }, null, true); return; }
-  salvando = true; $('#btn-salvar').disabled = true;
-  const r = rascunho; entrada.value = ''; atualizarPrevia(); entrada.blur();
-  try { await salvarNovo(r); } finally { salvando = false; }
-});
+$('#btn-marcar').addEventListener('click', () => abrirNovo());
 
 async function salvarNovo(r) {
   const ev = { title: r.title, date: r.date, time: r.time, end_time: r.end_time, who: r.who, category: r.category, location: r.location || null, notes: r.notes || null, recur: r.recur, reminders: r.reminders };
@@ -377,6 +448,7 @@ async function salvarNovo(r) {
 // ---------------- Folha de detalhes e formulário ----------------
 function abrirFolha(html, aoMontar) {
   const camada = $('#camada-folha');
+  $('#aviso').classList.remove('ver');
   camada.innerHTML = `<div class="veu"></div><div class="folha" role="dialog" aria-modal="true"><div class="alca"></div>${html}</div>`;
   const veu = $('.veu', camada), folha = $('.folha', camada);
   requestAnimationFrame(() => { veu.classList.add('aberto'); folha.classList.add('aberta'); });
@@ -465,7 +537,7 @@ function abrirFormulario(ev, id, doRapido = false) {
       if (!dados.title) return;
       try {
         if (id) { await Dados.atualizar(id, { ...dados, reminders: dados.reminders.join(',') }); fecharFolha(); render(); aviso('Alterações salvas'); }
-        else { fecharFolha(); await salvarNovo(dados); if (doRapido) { entrada.value = ''; atualizarPrevia(); } }
+        else { fecharFolha(); await salvarNovo(dados); }
       } catch (err) { aviso(err.message); }
     };
   });

@@ -1,0 +1,24 @@
+name = "agenda-mapv"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "agenda-mapv"
+database_id = "COLE_AQUI_O_ID_DO_D1"
+
+# Verifica lembretes a cada minuto
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+VAPID_SUBJECT = "mailto:seu-email@exemplo.com"
+VAPID_PUBLIC_KEY = "COLE_AQUI_A_CHAVE_PUBLICA"
+# Segredos (não ficam aqui): VAPID_PRIVATE_KEY e APP_PIN
+#   npx wrangler secret put VAPID_PRIVATE_KEY
+#   npx wrangler secret put APP_PIN

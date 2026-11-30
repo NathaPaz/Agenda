@@ -1,0 +1,554 @@
+import {
+  CATEGORIAS, LEMBRETE_PADRAO, RECUR_NOMES, DIAS, DIAS_CURTO, MESES,
+  agoraLocal, addDays, dayNum, weekday, parseYmd, ymd, daysInMonth, toMin, localParaMs,
+  ocorrencias, ocorreEm, participa, fmtData, fmtHora, fmtAntes, fmtFalta, nomeQuem,
+  interpretar, mensagemLembrete,
+} from './shared.js';
+
+// ---------------- Estado ----------------
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('agenda:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('agenda:' + k, JSON.stringify(v)); } catch {} },
+};
+const S = {
+  modo: null,            // 'api' | 'demo'
+  pin: LS.get('pin', ''),
+  eu: LS.get('eu', null), // 'a' | 'b'
+  settings: { nome_a: 'Nathan', nome_b: 'Lorrana', resumo_hora: '07:00', resumo_noite: '21:30', avisar_novo: '1' },
+  eventos: [],
+  vapid: null,
+  aba: 'hoje',
+  filtro: LS.get('filtro', 'todos'),
+  semanaRef: null, mesRef: null, diaSel: null,
+};
+const nomes = () => ({ a: S.settings.nome_a || 'Nathan', b: S.settings.nome_b || 'Lorrana' });
+const agora = () => agoraLocal();
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const remList = (ev) => (Array.isArray(ev.reminders) ? ev.reminders : String(ev.reminders || '').split(',').filter((x) => x !== '').map(Number));
+
+// ---------------- Armazenamento (servidor ou demonstração local) ----------------
+async function chamar(metodo, caminho, corpo) {
+  const r = await fetch('/api' + caminho, {
+    method: metodo,
+    headers: { 'Content-Type': 'application/json', 'X-Agenda-Pin': S.pin, 'X-Agenda-Pessoa': S.eu || 'a' },
+    body: corpo ? JSON.stringify(corpo) : undefined,
+  });
+  const dados = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(dados.erro || 'Falha na conexão'); e.status = r.status; throw e; }
+  return dados;
+}
+const Dados = {
+  async carregar() {
+    if (S.modo === 'demo') {
+      S.eventos = LS.get('demo-eventos', null) ?? exemplos();
+      S.settings = { ...S.settings, ...LS.get('demo-settings', {}) };
+      LS.set('demo-eventos', S.eventos);
+      return;
+    }
+    const d = await chamar('GET', '/bootstrap');
+    S.eventos = d.events; S.settings = { ...S.settings, ...d.settings }; S.vapid = d.vapidPublicKey;
+    LS.set('cache', { eventos: S.eventos, settings: S.settings });
+  },
+  async criar(ev) {
+    if (S.modo === 'demo') { const novo = { ...ev, id: Math.random().toString(36).slice(2, 10), reminders: remList(ev).join(',') }; S.eventos.push(novo); LS.set('demo-eventos', S.eventos); return novo; }
+    const novo = await chamar('POST', '/events', ev); S.eventos.push(novo); return novo;
+  },
+  async atualizar(id, campos) {
+    const i = S.eventos.findIndex((e) => e.id === id);
+    if (S.modo === 'demo') { S.eventos[i] = { ...S.eventos[i], ...campos, reminders: campos.reminders !== undefined ? remList(campos).join(',') : S.eventos[i].reminders }; LS.set('demo-eventos', S.eventos); return S.eventos[i]; }
+    const novo = await chamar('PUT', '/events/' + id, campos); S.eventos[i] = novo; return novo;
+  },
+  async excluir(id) {
+    S.eventos = S.eventos.filter((e) => e.id !== id);
+    if (S.modo === 'demo') { LS.set('demo-eventos', S.eventos); return; }
+    await chamar('DELETE', '/events/' + id);
+  },
+  async salvarAjustes(obj) {
+    S.settings = { ...S.settings, ...obj };
+    if (S.modo === 'demo') { LS.set('demo-settings', { ...LS.get('demo-settings', {}), ...obj }); return; }
+    S.settings = { ...S.settings, ...(await chamar('PUT', '/settings', obj)) };
+  },
+};
+
+function exemplos() {
+  const h = agora().data, w = weekday(h);
+  const prox = (alvo) => addDays(h, (alvo - w + 7) % 7);
+  return [
+    { id: 'e1', title: 'Culto da Família', date: prox(0), time: '18:00', who: 'ambos', category: 'culto', location: 'Templo sede', recur: 'weekly', reminders: '120,30' },
+    { id: 'e2', title: 'Culto de Ensino', date: prox(4), time: '19:30', who: 'ambos', category: 'culto', location: 'Templo sede', recur: 'weekly', reminders: '120,30' },
+    { id: 'e3', title: 'Célula Vida Nova', date: prox(2), time: '20:00', who: 'b', category: 'celula', location: 'Casa da irmã Carla', recur: 'weekly', reminders: '60' },
+    { id: 'e4', title: 'Reunião de obreiros', date: addDays(h, 1), time: '20:00', who: 'a', category: 'reuniao', recur: 'none', reminders: '60' },
+    { id: 'e5', title: 'Aconselhamento – casal', date: h, time: fmtHoraFutura(90), who: 'ambos', category: 'aconselhamento', location: 'Gabinete', recur: 'none', reminders: '30' },
+    { id: 'e6', title: 'Dentista', date: addDays(h, 3), time: '14:00', who: 'a', category: 'pessoal', recur: 'none', reminders: '60' },
+    { id: 'e7', title: 'Consagração de oração', date: prox(6), time: '07:00', who: 'b', category: 'culto', recur: 'weekly', reminders: '30' },
+  ];
+}
+function fmtHoraFutura(min) { const t = Math.min(agora().min + min, 23 * 60); const r = t - (t % 15); return `${String(Math.floor(r / 60)).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`; }
+
+// ---------------- Início ----------------
+async function iniciar() {
+  try { const r = await fetch('/api/health', { cache: 'no-store' }); S.modo = r.ok && (await r.json()).ok ? 'api' : 'demo'; }
+  catch { S.modo = 'demo'; }
+  if ('serviceWorker' in navigator && S.modo === 'api') {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.tipo === 'push' && e.data.popup) mostrarPopupDePush(e.data); });
+  }
+  if (!S.eu || (S.modo === 'api' && !S.pin)) return telaEntrada();
+  await entrar();
+}
+
+async function entrar() {
+  try { await Dados.carregar(); }
+  catch (e) {
+    if (e.status === 401) { S.pin = ''; LS.set('pin', ''); return telaEntrada('O código de acesso mudou. Digite o novo código.'); }
+    const c = LS.get('cache', null);
+    if (c) { S.eventos = c.eventos; S.settings = { ...S.settings, ...c.settings }; aviso('Sem internet: mostrando a última versão salva'); }
+  }
+  $('#rapido').classList.remove('oculto'); $('#abas').classList.remove('oculto');
+  const p = new URLSearchParams(location.search);
+  if (p.get('q')) { $('#entrada-rapida').value = p.get('q'); atualizarPrevia(); setTimeout(() => $('#entrada-rapida').focus(), 300); }
+  if (p.get('aba')) S.aba = p.get('aba');
+  render();
+  if (p.get('ev')) { const ev = S.eventos.find((e) => e.id === p.get('ev')); if (ev) abrirDetalhe(ev, p.get('d') || ev.date); }
+  if (p.toString()) history.replaceState(null, '', '/');
+  setInterval(verificarLembretesLocais, 20000); verificarLembretesLocais();
+  setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar(); verificarLembretesLocais(); } });
+}
+async function sincronizar() { if (S.modo !== 'api') return render(); try { await Dados.carregar(); render(); } catch {} }
+
+function telaEntrada(erro = '') {
+  const n = nomes();
+  let escolhido = S.eu;
+  $('#app').innerHTML = `
+    <section class="entrada">
+      <h1>Agenda Pastoral</h1>
+      <p>Os compromissos da igreja e da família, dos dois, num só lugar.</p>
+      <div class="campo"><span>Quem está usando este celular?</span></div>
+      <div class="quem">
+        <button class="a" data-p="a" aria-pressed="${escolhido === 'a'}">${esc(n.a)}</button>
+        <button class="b" data-p="b" aria-pressed="${escolhido === 'b'}">${esc(n.b)}</button>
+      </div>
+      ${S.modo === 'api' ? `<label class="campo"><span>Código de acesso da família</span><input id="pin" type="password" inputmode="text" autocomplete="current-password" value="${esc(S.pin)}"></label>` : `<p class="dica">Modo demonstração: os dados ficam só neste aparelho.</p>`}
+      <p class="erro" id="erro">${esc(erro)}</p>
+      <button class="btn prim" id="entrar" style="width:100%">Entrar</button>
+    </section>`;
+  $('#app').querySelectorAll('.quem button').forEach((b) => b.onclick = () => { escolhido = b.dataset.p; $('#app').querySelectorAll('.quem button').forEach((x) => x.setAttribute('aria-pressed', x === b)); });
+  $('#entrar').onclick = async () => {
+    if (!escolhido) return ($('#erro').textContent = 'Escolha quem está usando este celular.');
+    S.eu = escolhido; LS.set('eu', escolhido);
+    if (S.modo === 'api') {
+      S.pin = $('#pin').value.trim();
+      try { await chamar('GET', '/bootstrap'); LS.set('pin', S.pin); }
+      catch (e) { return ($('#erro').textContent = e.status === 401 ? 'Código de acesso incorreto.' : 'Sem conexão com o servidor. Tente de novo.'); }
+    }
+    await entrar();
+  };
+}
+
+// ---------------- Renderização ----------------
+function render() {
+  document.querySelectorAll('.abas button').forEach((b) => b.setAttribute('aria-current', b.dataset.aba === S.aba ? 'page' : 'false'));
+  const v = { hoje: vistaHoje, semana: vistaSemana, mes: vistaMes, ajustes: vistaAjustes }[S.aba] || vistaHoje;
+  $('#app').innerHTML = v();
+  ligarEventosVista();
+}
+
+function eventosFiltrados() {
+  const f = S.filtro;
+  if (f === 'todos') return S.eventos;
+  if (f === 'ambos') return S.eventos.filter((e) => e.who === 'ambos');
+  return S.eventos.filter((e) => participa(e, f));
+}
+
+function filtroHTML() {
+  const n = nomes();
+  const ops = [['todos', 'Todos', ''], ['a', n.a, 'a'], ['b', n.b, 'b'], ['ambos', 'Juntos', 'ambos']];
+  return `<div class="filtro" role="group" aria-label="Mostrar compromissos de">${ops.map(([k, t, c]) => `<button data-filtro="${k}" aria-pressed="${S.filtro === k}">${c ? `<i class="ponto ${c}"></i>` : ''}${esc(t)}</button>`).join('')}</div>`;
+}
+
+function saudacao() {
+  const m = agora().min;
+  return m < 12 * 60 ? 'Bom dia' : m < 18 * 60 ? 'Boa tarde' : 'Boa noite';
+}
+
+function vistaHoje() {
+  const { data: hoje, min } = agora();
+  const n = nomes();
+  const { d, m } = parseYmd(hoje);
+  const evs = eventosFiltrados();
+  const prox = ocorrencias(evs, hoje, addDays(hoje, 14)).find((o) => o.ev.time ? localParaMs(o.data, o.ev.end_time || o.ev.time) > Date.now() : o.data > hoje);
+  let html = `
+    ${S.modo === 'demo' ? '<div class="modo-demo">Modo demonstração: os dados ficam só neste aparelho e as notificações só aparecem com o app aberto.</div>' : ''}
+    <h1 class="saudacao">${saudacao()}, ${esc(n[S.eu])}</h1>
+    <p class="hoje-data">${DIAS[weekday(hoje)]}, ${d} de ${MESES[m - 1]}</p>
+    ${filtroHTML()}`;
+  if (prox) {
+    const ini = prox.ev.time ? localParaMs(prox.data, prox.ev.time) : null;
+    const falta = ini ? Math.round((ini - Date.now()) / 60000) : null;
+    const cat = CATEGORIAS[prox.ev.category] || CATEGORIAS.outro;
+    const txtFalta = falta == null ? fmtData(prox.data, hoje) : falta <= 0 ? '<strong>Acontecendo agora</strong>' : `<strong>${fmtFalta(falta).replace(/^em/, 'Em')}</strong> · ${fmtData(prox.data, hoje)} às ${fmtHora(prox.ev.time)}`;
+    html += `<button class="proximo ${prox.ev.who} ev-abrir" data-id="${prox.ev.id}" data-d="${prox.data}" style="display:block;width:100%;text-align:left;border-top:0;border-right:0;border-bottom:0">
+      <div class="falta">Próximo · ${txtFalta}</div>
+      <h2>${cat.emoji} ${esc(prox.ev.title)}</h2>
+      <div class="det">${esc(nomeQuem(prox.ev.who, n))}${prox.ev.location ? ' · ' + esc(prox.ev.location) : ''}</div>
+    </button>`;
+  }
+  html += diaHTML(hoje, 'Hoje', evs, true);
+  html += diaHTML(addDays(hoje, 1), 'Amanhã', evs, true);
+  for (let i = 2; i <= 6; i++) { const dt = addDays(hoje, i); if (ocorrencias(evs, dt, dt).length) html += diaHTML(dt, null, evs, false); }
+  return html;
+}
+
+function diaHTML(data, titulo, evs, mostrarVazio) {
+  const n = nomes();
+  const { data: hoje } = agora();
+  const lista = ocorrencias(evs, data, data);
+  const { d, m } = parseYmd(data);
+  const tit = titulo || `${DIAS[weekday(data)].replace(/^./, (c) => c.toUpperCase())}`;
+  let html = `<section class="dia"><div class="dia-cab"><h3>${esc(tit)}</h3><span>${DIAS_CURTO[weekday(data)]}, ${d}/${String(m).padStart(2, '0')}</span></div>`;
+  if (!lista.length) {
+    return html + (mostrarVazio ? `<p class="dia-livre">Nenhum compromisso. Dia livre para descansar e estar em família.</p>` : '') + '</section>';
+  }
+  html += `<div class="raias"><div class="nomes"><div></div><div><i class="ponto a"></i>${esc(n.a)}</div><div><i class="ponto b"></i>${esc(n.b)}</div></div>`;
+  for (const o of lista) html += linhaEvento(o, hoje);
+  return html + '</div></section>';
+}
+
+function linhaEvento({ ev, data }, hoje) {
+  const cat = CATEGORIAS[ev.category] || CATEGORIAS.outro;
+  const passou = ev.time && localParaMs(data, ev.end_time || ev.time) + (ev.end_time ? 0 : 60 * 60000) < Date.now();
+  const sub = [ev.end_time ? `até ${fmtHora(ev.end_time)}` : '', ev.location || '', ev.recur !== 'none' && ev.recur ? '↻' : ''].filter(Boolean).join(' · ');
+  return `<div class="hora">${ev.time ? fmtHora(ev.time) : 'dia'}</div>
+    <button class="ev ${ev.who} ev-abrir ${passou ? 'passado' : ''}" data-id="${ev.id}" data-d="${data}">
+      <span class="t">${cat.emoji} ${esc(ev.title)}</span>${sub ? `<span class="s">${esc(sub)}</span>` : ''}
+    </button>`;
+}
+
+function inicioSemana(data) { return addDays(data, -((weekday(data) + 6) % 7)); } // segunda-feira
+
+function vistaSemana() {
+  const { data: hoje } = agora();
+  S.semanaRef = S.semanaRef || inicioSemana(hoje);
+  const ini = S.semanaRef, fim = addDays(ini, 6);
+  const a = parseYmd(ini), b = parseYmd(fim);
+  const titulo = a.m === b.m ? `${a.d} a ${b.d} de ${MESES[a.m - 1]}` : `${a.d} ${MESES[a.m - 1].slice(0, 3)} a ${b.d} ${MESES[b.m - 1].slice(0, 3)}`;
+  const evs = eventosFiltrados();
+  let html = `<div class="nav-periodo"><button data-semana="-7" aria-label="Semana anterior">‹</button><h2>${titulo}</h2><button data-semana="7" aria-label="Próxima semana">›</button></div>${filtroHTML()}`;
+  for (let i = 0; i < 7; i++) { const dt = addDays(ini, i); html += diaHTML(dt, dt === hoje ? 'Hoje' : null, evs, true); }
+  if (ini !== inicioSemana(hoje)) html += `<button class="btn" data-semana="hoje" style="width:100%">Voltar para esta semana</button>`;
+  return html;
+}
+
+function vistaMes() {
+  const { data: hoje } = agora();
+  const h = parseYmd(hoje);
+  S.mesRef = S.mesRef || { y: h.y, m: h.m };
+  S.diaSel = S.diaSel || hoje;
+  const { y, m } = S.mesRef;
+  const primeiro = ymd(y, m, 1);
+  const off = (weekday(primeiro) + 6) % 7;
+  const evs = eventosFiltrados();
+  let html = `<div class="nav-periodo"><button data-mes="-1" aria-label="Mês anterior">‹</button><h2>${MESES[m - 1].replace(/^./, (c) => c.toUpperCase())} ${y}</h2><button data-mes="1" aria-label="Próximo mês">›</button></div>${filtroHTML()}<div class="mes">`;
+  html += ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map((d) => `<div class="sem">${d}</div>`).join('');
+  const inicio = addDays(primeiro, -off);
+  const total = Math.ceil((off + daysInMonth(y, m)) / 7) * 7;
+  for (let i = 0; i < total; i++) {
+    const dt = addDays(inicio, i);
+    const p = parseYmd(dt);
+    const lst = ocorrencias(evs, dt, dt);
+    const pts = lst.slice(0, 6).map((o) => `<i class="ponto ${o.ev.who}"></i>`).join('');
+    html += `<button data-dia="${dt}" class="${p.m !== m ? 'fora' : ''} ${dt === hoje ? 'hoje' : ''} ${dt === S.diaSel ? 'sel' : ''}" aria-label="${p.d} de ${MESES[p.m - 1]}, ${lst.length} compromissos">${p.d}<span class="pts">${pts}</span></button>`;
+  }
+  html += '</div>';
+  html += diaHTML(S.diaSel, S.diaSel === hoje ? 'Hoje' : `${parseYmd(S.diaSel).d} de ${MESES[parseYmd(S.diaSel).m - 1]}`, evs, true);
+  return html;
+}
+
+function vistaAjustes() {
+  const n = nomes();
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const instalado = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const perm = 'Notification' in window ? Notification.permission : 'indisponivel';
+  let notif;
+  if (S.modo === 'demo') notif = `<p>No modo demonstração os lembretes aparecem como aviso na tela, com o app aberto. Depois de publicar no Cloudflare, eles chegam como notificação no celular.</p>`;
+  else if (ios && !instalado) notif = `<p>No iPhone, as notificações só funcionam com o app instalado na tela de início:</p>
+      <ol class="passos"><li>Abra este endereço no Safari</li><li>Toque em Compartilhar (o quadrado com a seta)</li><li>Escolha “Adicionar à Tela de Início”</li><li>Abra a Agenda pelo ícone e volte aqui</li></ol>`;
+  else if (perm === 'granted') notif = `<p>Ativadas neste celular para ${esc(n[S.eu])}.</p><div class="acoes"><button class="btn" id="testar">Enviar notificação de teste</button><button class="btn" id="ativar">Reativar</button></div>`;
+  else if (perm === 'denied') notif = `<p>As notificações foram bloqueadas. Libere em Ajustes do iPhone › Notificações › Agenda.</p>`;
+  else notif = `<p>Receba os lembretes mesmo com o app fechado.</p><button class="btn prim" id="ativar">Ativar notificações</button>`;
+  return `
+    <h1 class="saudacao">Ajustes</h1><p class="hoje-data">Para ${esc(n.a)} e ${esc(n.b)}</p>
+    <div class="grupo"><h3>Notificações</h3>${notif}</div>
+    <div class="grupo"><h3>Resumos</h3><p>Uma mensagem com os compromissos do dia, de manhã, e uma prévia de amanhã, à noite.</p>
+      <div class="dupla"><label class="campo"><span>Resumo da manhã</span><input type="time" id="resumo_hora" value="${esc(S.settings.resumo_hora || '07:00')}"></label>
+      <label class="campo"><span>Prévia da noite</span><input type="time" id="resumo_noite" value="${S.settings.resumo_noite === '0' ? '' : esc(S.settings.resumo_noite || '21:30')}"></label></div>
+      <label class="campo" style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" id="avisar_novo" ${S.settings.avisar_novo !== '0' ? 'checked' : ''} style="width:22px;height:22px"><span style="margin:0;color:var(--tinta)">Avisar quando um marcar compromisso para o outro</span></label>
+    </div>
+    <div class="grupo"><h3>Nomes</h3>
+      <div class="dupla"><label class="campo"><span>Pastor</span><input id="nome_a" value="${esc(n.a)}"></label><label class="campo"><span>Pastora</span><input id="nome_b" value="${esc(n.b)}"></label></div>
+      <p style="margin:0">Este celular é de: <strong>${esc(n[S.eu])}</strong> · <button class="btn" id="trocar" style="padding:6px 10px">Trocar</button></p>
+    </div>
+    <div class="grupo"><h3>Registro rápido</h3><p>Escreva como você falaria. O app entende dia, hora, quem vai, local, repetição e lembrete.</p>
+      <ul class="passos dica" style="list-style:none;padding:0">
+        <li><code>culto quinta 19h30 toda semana</code></li>
+        <li><code>reunião obreiros amanhã 20h lembrar 1h antes</code></li>
+        <li><code>aconselhamento sexta 15h às 16h pra ${esc(n.b.toLowerCase())}</code></li>
+        <li><code>jantar com ${esc(n.b.toLowerCase())} sábado 20h @ restaurante</code></li>
+        <li><code>aniversário da mãe 12/12 todo ano</code></li>
+      </ul>
+      <p style="margin-top:12px">Pela Siri: crie um Atalho com “Ditar texto” e depois “Abrir URL” <code>${esc(location.origin)}/?q=</code> + o texto ditado.</p>
+    </div>
+    <button class="btn" id="salvar-ajustes" style="width:100%" >Salvar ajustes</button>`;
+}
+
+function ligarEventosVista() {
+  const app = $('#app');
+  app.querySelectorAll('[data-filtro]').forEach((b) => b.onclick = () => { S.filtro = b.dataset.filtro; LS.set('filtro', S.filtro); render(); });
+  app.querySelectorAll('.ev-abrir').forEach((b) => b.onclick = () => { const ev = S.eventos.find((e) => e.id === b.dataset.id); if (ev) abrirDetalhe(ev, b.dataset.d); });
+  app.querySelectorAll('[data-semana]').forEach((b) => b.onclick = () => { S.semanaRef = b.dataset.semana === 'hoje' ? null : addDays(S.semanaRef, +b.dataset.semana); render(); });
+  app.querySelectorAll('[data-mes]').forEach((b) => b.onclick = () => { let { y, m } = S.mesRef; m += +b.dataset.mes; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } S.mesRef = { y, m }; S.diaSel = ymd(y, m, 1); render(); });
+  app.querySelectorAll('[data-dia]').forEach((b) => b.onclick = () => { S.diaSel = b.dataset.dia; const p = parseYmd(b.dataset.dia); S.mesRef = { y: p.y, m: p.m }; render(); });
+  if (S.aba === 'ajustes') {
+    $('#ativar')?.addEventListener('click', ativarNotificacoes);
+    $('#testar')?.addEventListener('click', async () => { try { const r = await chamar('POST', '/test-push'); aviso(r.enviados ? 'Notificação enviada' : 'Nenhum aparelho inscrito. Toque em Reativar.'); } catch (e) { aviso(e.message); } });
+    $('#trocar').onclick = () => { S.eu = null; LS.set('eu', null); $('#rapido').classList.add('oculto'); $('#abas').classList.add('oculto'); telaEntrada(); };
+    $('#salvar-ajustes').onclick = async () => {
+      const obj = { nome_a: $('#nome_a').value.trim() || 'Nathan', nome_b: $('#nome_b').value.trim() || 'Lorrana', resumo_hora: $('#resumo_hora').value || '07:00', resumo_noite: $('#resumo_noite').value || '0', avisar_novo: $('#avisar_novo').checked ? '1' : '0' };
+      try { await Dados.salvarAjustes(obj); aviso('Ajustes salvos'); render(); } catch (e) { aviso(e.message); }
+    };
+  }
+}
+
+document.querySelectorAll('.abas button').forEach((b) => b.onclick = () => { S.aba = b.dataset.aba; if (S.aba === 'semana') S.semanaRef = null; if (S.aba === 'mes') { S.mesRef = null; S.diaSel = null; } render(); scrollTo(0, 0); });
+
+// ---------------- Registro rápido ----------------
+const entrada = $('#entrada-rapida');
+let rascunho = null, salvando = false;
+function atualizarPrevia() {
+  const txt = entrada.value;
+  $('#btn-salvar').disabled = !txt.trim();
+  if (!txt.trim()) { $('#previa').innerHTML = ''; rascunho = null; return; }
+  const ant = rascunho;
+  rascunho = interpretar(txt, { hoje: agora().data, eu: S.eu, nomes: nomes() });
+  if (ant?._quemManual) { rascunho.who = ant.who; rascunho._quemManual = true; }
+  desenharPrevia();
+}
+function desenharPrevia() {
+  const r = rascunho, n = nomes(), cat = CATEGORIAS[r.category];
+  const lem = r.reminders.length ? r.reminders.map(fmtAntes).join(', ') : 'sem lembrete';
+  $('#previa').innerHTML = `
+    <span class="chip titulo">${cat.emoji} ${esc(r.title || 'Sem título')}</span>
+    <button type="button" class="chip" data-p="data">${fmtData(r.date, agora().data)}${r.time ? ' · ' + fmtHora(r.time) + (r.end_time ? '–' + fmtHora(r.end_time) : '') : ' · dia todo'}</button>
+    <button type="button" class="chip ${r.who}" data-p="quem" aria-label="Trocar quem participa"><i class="ponto ${r.who}"></i>${esc(r.who === 'ambos' ? 'Juntos' : n[r.who])}</button>
+    ${r.recur !== 'none' ? `<span class="chip">↻ ${RECUR_NOMES[r.recur]}</span>` : ''}
+    ${r.location ? `<span class="chip">📍 ${esc(r.location)}</span>` : ''}
+    <button type="button" class="chip" data-p="mais">🔔 ${lem}</button>`;
+  $('#previa').querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
+    if (b.dataset.p === 'quem') { const ord = ['a', 'b', 'ambos']; rascunho.who = ord[(ord.indexOf(rascunho.who) + 1) % 3]; rascunho._quemManual = true; desenharPrevia(); }
+    else abrirFormulario({ ...rascunho }, null, true);
+  });
+}
+entrada.addEventListener('input', atualizarPrevia);
+$('#form-rapido').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!rascunho || salvando) return;
+  if (!rascunho.title) { abrirFormulario({ ...rascunho }, null, true); return; }
+  salvando = true; $('#btn-salvar').disabled = true;
+  const r = rascunho; entrada.value = ''; atualizarPrevia(); entrada.blur();
+  try { await salvarNovo(r); } finally { salvando = false; }
+});
+
+async function salvarNovo(r) {
+  const ev = { title: r.title, date: r.date, time: r.time, end_time: r.end_time, who: r.who, category: r.category, location: r.location || null, notes: r.notes || null, recur: r.recur, reminders: r.reminders };
+  try {
+    const novo = await Dados.criar(ev);
+    render();
+    aviso(`Salvo · ${fmtData(novo.date, agora().data)}${novo.time ? ' às ' + fmtHora(novo.time) : ''}`, 'Desfazer', async () => { await Dados.excluir(novo.id); render(); aviso('Compromisso removido'); });
+    if (navigator.vibrate) navigator.vibrate(15);
+  } catch (err) { aviso('Não foi possível salvar: ' + err.message); }
+}
+
+// ---------------- Folha de detalhes e formulário ----------------
+function abrirFolha(html, aoMontar) {
+  const camada = $('#camada-folha');
+  camada.innerHTML = `<div class="veu"></div><div class="folha" role="dialog" aria-modal="true"><div class="alca"></div>${html}</div>`;
+  const veu = $('.veu', camada), folha = $('.folha', camada);
+  requestAnimationFrame(() => { veu.classList.add('aberto'); folha.classList.add('aberta'); });
+  veu.onclick = fecharFolha;
+  aoMontar?.(folha);
+}
+function fecharFolha() {
+  const camada = $('#camada-folha');
+  const f = $('.folha', camada); if (!f) return;
+  f.classList.remove('aberta'); $('.veu', camada).classList.remove('aberto');
+  setTimeout(() => { camada.innerHTML = ''; }, 260);
+}
+
+function abrirDetalhe(ev, data) {
+  const n = nomes(), cat = CATEGORIAS[ev.category] || CATEGORIAS.outro;
+  const { data: hoje } = agora();
+  const rem = remList(ev);
+  const recorrente = ev.recur && ev.recur !== 'none';
+  abrirFolha(`
+    <h2>${cat.emoji} ${esc(ev.title)}</h2>
+    <ul class="info">
+      <li><span class="ic">🗓</span><span>${fmtData(data, hoje)}${ev.time ? `, ${fmtHora(ev.time)}${ev.end_time ? ' às ' + fmtHora(ev.end_time) : ''}` : ' · dia todo'}</span></li>
+      <li><span class="ic"><i class="ponto ${ev.who}"></i></span><span>${esc(nomeQuem(ev.who, n))}</span></li>
+      ${ev.location ? `<li><span class="ic">📍</span><span>${esc(ev.location)}</span></li>` : ''}
+      <li><span class="ic">🏷</span><span>${cat.nome}</span></li>
+      ${recorrente ? `<li><span class="ic">↻</span><span>${RECUR_NOMES[ev.recur]}</span></li>` : ''}
+      <li><span class="ic">🔔</span><span>${rem.length ? rem.map(fmtAntes).join(', ') : 'Sem lembrete'}</span></li>
+      ${ev.notes ? `<li><span class="ic">📝</span><span style="white-space:pre-wrap">${esc(ev.notes)}</span></li>` : ''}
+    </ul>
+    <div class="acoes">
+      <button class="btn prim largo" id="d-editar">Editar</button>
+      <button class="btn" id="d-duplicar">Duplicar</button>
+      <button class="btn perigo" id="d-excluir">Excluir</button>
+    </div>
+    <div id="d-confirma" class="oculto" style="margin-top:14px">
+      <p style="margin:0 0 10px">${recorrente ? 'Excluir só este dia ou todos os da série?' : 'Excluir este compromisso?'}</p>
+      <div class="acoes">${recorrente ? '<button class="btn perigo" id="d-ex-um">Só este dia</button><button class="btn perigo" id="d-ex-todos">Toda a série</button>' : '<button class="btn perigo" id="d-ex-todos">Excluir</button>'}<button class="btn" id="d-cancelar">Cancelar</button></div>
+    </div>`, (f) => {
+    $('#d-editar', f).onclick = () => { fecharFolha(); setTimeout(() => abrirFormulario({ ...ev, reminders: remList(ev) }, ev.id), 270); };
+    $('#d-duplicar', f).onclick = () => { fecharFolha(); setTimeout(() => abrirFormulario({ ...ev, id: undefined, reminders: remList(ev), recur: 'none', date: data }, null), 270); };
+    $('#d-excluir', f).onclick = () => $('#d-confirma', f).classList.remove('oculto');
+    $('#d-cancelar', f).onclick = () => $('#d-confirma', f).classList.add('oculto');
+    $('#d-ex-todos', f).onclick = async () => { try { await Dados.excluir(ev.id); fecharFolha(); render(); aviso('Compromisso excluído'); } catch (e) { aviso(e.message); } };
+    $('#d-ex-um', f)?.addEventListener('click', async () => {
+      const skips = [...new Set([...(ev.skips ? ev.skips.split(',') : []), data])].join(',');
+      try { await Dados.atualizar(ev.id, { skips }); fecharFolha(); render(); aviso('Removido só deste dia'); } catch (e) { aviso(e.message); }
+    });
+  });
+}
+
+const OPC_LEMBRETE = [0, 15, 30, 60, 120, 1440];
+function abrirFormulario(ev, id, doRapido = false) {
+  const n = nomes();
+  const f0 = { title: '', date: agora().data, time: '', end_time: '', who: S.eu, category: 'outro', location: '', recur: 'none', reminders: [60], notes: '', ...ev };
+  let quem = f0.who, cat = f0.category, rems = new Set(remList(f0));
+  abrirFolha(`
+    <h2>${id ? 'Editar compromisso' : 'Novo compromisso'}</h2>
+    <form id="f" style="margin-top:14px">
+      <label class="campo"><span>O quê</span><input name="title" required value="${esc(f0.title)}" placeholder="Ex.: Culto de Ensino"></label>
+      <div class="campo"><span>Quem</span><div class="seg" id="f-quem">
+        <button type="button" data-v="a"><i class="ponto a"></i>${esc(n.a)}</button><button type="button" data-v="b"><i class="ponto b"></i>${esc(n.b)}</button><button type="button" data-v="ambos"><i class="ponto ambos"></i>Juntos</button></div></div>
+      <div class="dupla"><label class="campo"><span>Dia</span><input type="date" name="date" required value="${esc(f0.date)}"></label>
+        <label class="campo"><span>Repete</span><select name="recur">${Object.entries(RECUR_NOMES).map(([k, v]) => `<option value="${k}" ${f0.recur === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+      <div class="dupla"><label class="campo"><span>Início</span><input type="time" name="time" value="${esc(f0.time || '')}"></label>
+        <label class="campo"><span>Fim (opcional)</span><input type="time" name="end_time" value="${esc(f0.end_time || '')}"></label></div>
+      <div class="campo"><span>Tipo</span><div class="opcoes" id="f-cat">${Object.entries(CATEGORIAS).map(([k, c]) => `<button type="button" data-v="${k}">${c.emoji} ${c.nome}</button>`).join('')}</div></div>
+      <label class="campo"><span>Local</span><input name="location" value="${esc(f0.location || '')}" placeholder="Ex.: Templo sede"></label>
+      <div class="campo"><span>Lembrar</span><div class="opcoes" id="f-rem">${OPC_LEMBRETE.map((m) => `<button type="button" data-v="${m}">${fmtAntes(m)}</button>`).join('')}</div></div>
+      <label class="campo"><span>Anotações</span><textarea name="notes" placeholder="Texto bíblico, pauta, endereço…">${esc(f0.notes || '')}</textarea></label>
+      <div class="acoes"><button class="btn prim largo" type="submit">${id ? 'Salvar alterações' : 'Salvar'}</button><button class="btn" type="button" id="f-cancelar">Cancelar</button></div>
+    </form>`, (fl) => {
+    const marcar = () => {
+      fl.querySelectorAll('#f-quem button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === quem));
+      fl.querySelectorAll('#f-cat button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === cat));
+      fl.querySelectorAll('#f-rem button').forEach((b) => b.setAttribute('aria-pressed', rems.has(+b.dataset.v)));
+    };
+    marcar();
+    fl.querySelectorAll('#f-quem button').forEach((b) => b.onclick = () => { quem = b.dataset.v; marcar(); });
+    fl.querySelectorAll('#f-cat button').forEach((b) => b.onclick = () => { const antes = cat; cat = b.dataset.v; if (!id && [...rems].join() === (LEMBRETE_PADRAO[antes] || []).join()) rems = new Set(LEMBRETE_PADRAO[cat]); marcar(); });
+    fl.querySelectorAll('#f-rem button').forEach((b) => b.onclick = () => { const v = +b.dataset.v; rems.has(v) ? rems.delete(v) : rems.add(v); marcar(); });
+    $('#f-cancelar', fl).onclick = fecharFolha;
+    $('#f', fl).onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const dados = { title: fd.get('title').trim(), date: fd.get('date'), time: fd.get('time') || null, end_time: fd.get('end_time') || null, who: quem, category: cat, location: fd.get('location').trim() || null, recur: fd.get('recur'), notes: fd.get('notes').trim() || null, reminders: [...rems].sort((a, b) => b - a) };
+      if (!dados.title) return;
+      try {
+        if (id) { await Dados.atualizar(id, { ...dados, reminders: dados.reminders.join(',') }); fecharFolha(); render(); aviso('Alterações salvas'); }
+        else { fecharFolha(); await salvarNovo(dados); if (doRapido) { entrada.value = ''; atualizarPrevia(); } }
+      } catch (err) { aviso(err.message); }
+    };
+  });
+}
+
+// ---------------- Avisos e popups ----------------
+let avisoTimer;
+function aviso(texto, acao, fn) {
+  const el = $('#aviso');
+  el.innerHTML = `<span>${esc(texto)}</span>${acao ? `<button>${esc(acao)}</button>` : ''}`;
+  if (acao) el.querySelector('button').onclick = () => { el.classList.remove('ver'); fn(); };
+  el.classList.add('ver');
+  clearTimeout(avisoTimer); avisoTimer = setTimeout(() => el.classList.remove('ver'), acao ? 6000 : 2800);
+}
+
+function mostrarPopup({ emoji, quando, titulo, texto, ev, data }) {
+  const camada = $('#camada-popup');
+  camada.innerHTML = `<div class="popup" role="alertdialog" aria-modal="true" aria-labelledby="pp-t"><div class="popup-card">
+    <div class="emoji">${emoji}</div><div class="quando">${esc(quando)}</div><h2 id="pp-t">${esc(titulo)}</h2><p>${esc(texto)}</p>
+    <div class="acoes"><button class="btn prim" id="pp-ok">Amém, entendi</button>${ev ? '<button class="btn" id="pp-adiar">Lembrar em 10 min</button>' : ''}</div></div></div>`;
+  $('#pp-ok').onclick = () => { camada.innerHTML = ''; };
+  $('#pp-adiar')?.addEventListener('click', () => { const ad = LS.get('adiados', []); ad.push({ id: ev.id, data, em: Date.now() + 10 * 60000 }); LS.set('adiados', ad); camada.innerHTML = ''; aviso('Vou lembrar de novo em 10 minutos'); });
+  if (navigator.vibrate) navigator.vibrate([30, 60, 30]);
+}
+function popupDoEvento(ev, data, antes) {
+  const msg = mensagemLembrete(ev, data, antes, S.eu, nomes());
+  const [linha, frase] = msg.body.split('\n');
+  const cat = CATEGORIAS[ev.category] || CATEGORIAS.outro;
+  mostrarPopup({ emoji: cat.emoji, quando: linha.replace(/^[^,]+, /, '').replace(/^./, (c) => c.toUpperCase()), titulo: ev.title, texto: frase, ev, data });
+}
+function mostrarPopupDePush(d) {
+  const ja = LS.get('popups', {});
+  const chave = `${d.evId}-${d.data}-${d.antes}`;
+  if (ja[chave] || $('#camada-popup').innerHTML) return;
+  const ev = S.eventos.find((e) => e.id === d.evId);
+  if (ev) { ja[chave] = Date.now(); LS.set('popups', ja); popupDoEvento(ev, d.data, d.antes); }
+}
+
+// Lembretes enquanto o app está aberto (e no modo demonstração)
+function verificarLembretesLocais() {
+  if (!S.eu || $('#camada-popup').innerHTML) return;
+  const ja = LS.get('popups', {});
+  const now = Date.now();
+  const { data: hoje } = agora();
+  for (const { ev, data } of ocorrencias(S.eventos.filter((e) => participa(e, S.eu)), hoje, addDays(hoje, 2))) {
+    if (!ev.time) continue;
+    const ini = localParaMs(data, ev.time);
+    for (const antes of remList(ev)) {
+      const disparo = ini - antes * 60000;
+      const chave = `${ev.id}-${data}-${antes}`;
+      if (disparo <= now && now - disparo < 5 * 60000 && !ja[chave]) {
+        ja[chave] = now; LS.set('popups', ja);
+        popupDoEvento(ev, data, antes);
+        if (S.modo === 'demo' && 'Notification' in window && Notification.permission === 'granted') {
+          const m = mensagemLembrete(ev, data, antes, S.eu, nomes()); try { new Notification(m.title, { body: m.body, tag: m.tag }); } catch {}
+        }
+        return;
+      }
+    }
+  }
+  const ad = LS.get('adiados', []);
+  const vencido = ad.find((a) => a.em <= now);
+  if (vencido) {
+    LS.set('adiados', ad.filter((a) => a !== vencido));
+    const ev = S.eventos.find((e) => e.id === vencido.id);
+    if (ev) popupDoEvento(ev, vencido.data, Math.max(0, Math.round((localParaMs(vencido.data, ev.time) - now) / 60000)));
+  }
+  // limpa marcas antigas
+  for (const k of Object.keys(ja)) if (now - ja[k] > 3 * 86400000) delete ja[k];
+  LS.set('popups', ja);
+}
+
+// ---------------- Notificações push ----------------
+async function ativarNotificacoes() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return aviso('Este navegador não aceita notificações. No iPhone, instale o app na tela de início.');
+    if (!S.vapid) return aviso('O servidor ainda não tem as chaves de notificação configuradas.');
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { render(); return aviso('Permissão negada'); }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uParaBytes(S.vapid) });
+    await chamar('POST', '/subscribe', { subscription: sub.toJSON() });
+    await chamar('POST', '/test-push');
+    render(); aviso('Notificações ativadas. Enviamos um teste.');
+  } catch (e) { aviso('Não foi possível ativar: ' + e.message); }
+}
+function b64uParaBytes(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); }
+
+iniciar();

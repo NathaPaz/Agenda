@@ -63,12 +63,12 @@ export async function encryptPayload(payload, p256dhB64u, authB64u) {
 }
 
 // Envia; devolve o status HTTP (404/410 = inscrição expirada)
-export async function sendPush(sub, data, env) {
+export async function sendPush(sub, data, chaves) {
   const body = await encryptPayload(JSON.stringify(data), sub.p256dh, sub.auth);
   const res = await fetch(sub.endpoint, {
     method: 'POST',
     headers: {
-      Authorization: await vapidHeader(sub.endpoint, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT || 'mailto:agenda@example.com'),
+      Authorization: await vapidHeader(sub.endpoint, chaves.pub, chaves.priv, chaves.subject || 'mailto:agenda@mapv.app'),
       'Content-Encoding': 'aes128gcm',
       'Content-Type': 'application/octet-stream',
       TTL: '3600',

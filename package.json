@@ -5,8 +5,7 @@
   "type": "module",
   "scripts": {
     "chaves": "node scripts/gerar-chaves.mjs",
-    "db:criar": "wrangler d1 execute agenda-mapv --remote --file=schema.sql",
-    "dev": "wrangler d1 execute agenda-mapv --local --file=schema.sql && wrangler dev --test-scheduled",
+    "dev": "wrangler dev --test-scheduled",
     "publicar": "wrangler deploy"
   },
   "devDependencies": {

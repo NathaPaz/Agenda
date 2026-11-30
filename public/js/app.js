@@ -88,7 +88,7 @@ function fmtHoraFutura(min) { const t = Math.min(agora().min + min, 23 * 60); co
 
 // ---------------- Início ----------------
 async function iniciar() {
-  try { const r = await fetch('/api/health', { cache: 'no-store' }); S.modo = r.ok && (await r.json()).ok ? 'api' : 'demo'; }
+  try { const r = await fetch('/api/health', { cache: 'no-store' }); const h = r.ok ? await r.json() : {}; S.modo = h.ok ? 'api' : 'demo'; S.temCodigo = !!h.temCodigo; }
   catch { S.modo = 'demo'; }
   if ('serviceWorker' in navigator && S.modo === 'api') {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -130,7 +130,7 @@ function telaEntrada(erro = '') {
         <button class="a" data-p="a" aria-pressed="${escolhido === 'a'}">${esc(n.a)}</button>
         <button class="b" data-p="b" aria-pressed="${escolhido === 'b'}">${esc(n.b)}</button>
       </div>
-      ${S.modo === 'api' ? `<label class="campo"><span>Código de acesso da família</span><input id="pin" type="password" inputmode="text" autocomplete="current-password" value="${esc(S.pin)}"></label>` : `<p class="dica">Modo demonstração: os dados ficam só neste aparelho.</p>`}
+      ${S.modo === 'api' && !S.temCodigo ? `<label class="campo"><span>Crie o código de acesso da família</span><input id="pin" type="password" autocomplete="new-password" placeholder="Pelo menos 4 caracteres"></label><p class="dica" style="margin:-6px 0 12px">Vocês dois vão usar este mesmo código para entrar.</p>` : S.modo === 'api' ? `<label class="campo"><span>Código de acesso da família</span><input id="pin" type="password" inputmode="text" autocomplete="current-password" value="${esc(S.pin)}"></label>` : `<p class="dica">Modo demonstração: os dados ficam só neste aparelho.</p>`}
       <p class="erro" id="erro">${esc(erro)}</p>
       <button class="btn prim" id="entrar" style="width:100%">Entrar</button>
     </section>`;
@@ -140,6 +140,10 @@ function telaEntrada(erro = '') {
     S.eu = escolhido; LS.set('eu', escolhido);
     if (S.modo === 'api') {
       S.pin = $('#pin').value.trim();
+      if (!S.temCodigo) {
+        try { await chamar('POST', '/setup', { pin: S.pin }); S.temCodigo = true; }
+        catch (e) { return ($('#erro').textContent = e.message); }
+      }
       try { await chamar('GET', '/bootstrap'); LS.set('pin', S.pin); }
       catch (e) { return ($('#erro').textContent = e.status === 401 ? 'Código de acesso incorreto.' : 'Sem conexão com o servidor. Tente de novo.'); }
     }

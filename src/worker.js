@@ -4,6 +4,54 @@ import { agoraLocal, ocorrencias, addDays, localParaMs, mensagemLembrete, partic
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 const CAMPOS = ['title', 'date', 'time', 'end_time', 'who', 'category', 'location', 'notes', 'recur', 'until', 'skips', 'reminders'];
 
+// ---------- Configuração automática (tabelas, chaves de notificação, código de acesso) ----------
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, title TEXT NOT NULL, date TEXT NOT NULL, time TEXT, end_time TEXT, who TEXT NOT NULL DEFAULT 'ambos', category TEXT NOT NULL DEFAULT 'outro', location TEXT, notes TEXT, recur TEXT NOT NULL DEFAULT 'none', until TEXT, skips TEXT, reminders TEXT, created_by TEXT, updated_at INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS idx_events_date ON events(date)`,
+  `CREATE TABLE IF NOT EXISTS subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, person TEXT NOT NULL, created_at INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS sent (event_id TEXT NOT NULL, occ_date TEXT NOT NULL, kind TEXT NOT NULL, sent_at INTEGER, PRIMARY KEY (event_id, occ_date, kind))`,
+  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
+  `INSERT OR IGNORE INTO settings (key, value) VALUES ('nome_a', 'Nathan'), ('nome_b', 'Lorrana'), ('resumo_hora', '07:00'), ('resumo_noite', '21:30'), ('avisar_novo', '1')`,
+];
+const PRIVADOS = ['app_pin', 'vapid_pub', 'vapid_priv'];
+let preparado = null;
+
+async function gerarChavesVapid() {
+  const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+  const jwk = await crypto.subtle.exportKey('jwk', k.privateKey);
+  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey));
+  let b = ''; for (const x of raw) b += String.fromCharCode(x);
+  return { pub: btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), priv: jwk.d };
+}
+async function lerSettings(env) {
+  const { results } = await env.DB.prepare('SELECT key, value FROM settings').all();
+  return Object.fromEntries(results.map((r) => [r.key, r.value]));
+}
+// Roda uma vez por instância: cria o que faltar e devolve as chaves e o código
+async function preparar(env) {
+  if (!preparado) preparado = (async () => {
+    await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
+    let s = await lerSettings(env);
+    if (!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) && !(s.vapid_pub && s.vapid_priv)) {
+      const c = await gerarChavesVapid();
+      await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('vapid_pub', ?)").bind(c.pub),
+        env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('vapid_priv', ?)").bind(c.priv),
+      ]);
+      s = await lerSettings(env);
+    }
+  })().catch((e) => { preparado = null; throw e; });
+  await preparado;
+  const s = await lerSettings(env);
+  return {
+    pin: env.APP_PIN || s.app_pin || null,
+    vapid: env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+      ? { pub: env.VAPID_PUBLIC_KEY, priv: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT }
+      : { pub: s.vapid_pub, priv: s.vapid_priv, subject: env.VAPID_SUBJECT },
+  };
+}
+const publicos = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !PRIVADOS.includes(k)));
+
 async function lerNomes(env) {
   const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
   const s = Object.fromEntries(results.map((r) => [r.key, r.value]));
@@ -27,7 +75,7 @@ async function enviarPara(env, pessoas, data) {
   let ok = 0;
   for (const sub of results) {
     try {
-      const st = await sendPush(sub, data, env);
+      const st = await sendPush(sub, data, (await preparar(env)).vapid);
       if (st === 404 || st === 410) await env.DB.prepare('DELETE FROM subs WHERE endpoint = ?').bind(sub.endpoint).run();
       else if (st < 300) ok++;
     } catch (e) { console.log('push falhou', e.message); }
@@ -52,14 +100,23 @@ async function avisarConjuge(env, ev, autor, acao) {
 
 async function api(req, env, ctx, url) {
   const path = url.pathname.replace(/^\/api/, '');
-  if (path === '/health') return json({ ok: true });
-  if (!env.APP_PIN || req.headers.get('X-Agenda-Pin') !== env.APP_PIN) return json({ erro: 'Código de acesso incorreto' }, 401);
+  const cfg = await preparar(env);
+  if (path === '/health') return json({ ok: true, temCodigo: !!cfg.pin });
+  // Primeiro acesso: quem abrir primeiro cria o código da família
+  if (path === '/setup' && req.method === 'POST') {
+    if (cfg.pin) return json({ erro: 'O código de acesso já foi criado' }, 409);
+    const { pin } = await req.json().catch(() => ({}));
+    if (!pin || String(pin).trim().length < 4) return json({ erro: 'Use pelo menos 4 caracteres' }, 400);
+    await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('app_pin', ?)").bind(String(pin).trim()).run();
+    return json({ ok: true });
+  }
+  if (!cfg.pin || req.headers.get('X-Agenda-Pin') !== cfg.pin) return json({ erro: 'Código de acesso incorreto' }, 401);
   const autor = req.headers.get('X-Agenda-Pessoa') === 'b' ? 'b' : 'a';
   const body = ['POST', 'PUT'].includes(req.method) ? await req.json().catch(() => ({})) : null;
 
   if (path === '/bootstrap' && req.method === 'GET') {
     const { settings } = await lerNomes(env);
-    return json({ settings, events: await listarEventos(env), vapidPublicKey: env.VAPID_PUBLIC_KEY || null, agora: Date.now() });
+    return json({ settings: publicos(settings), events: await listarEventos(env), vapidPublicKey: cfg.vapid.pub || null, agora: Date.now() });
   }
   if (path === '/events' && req.method === 'POST') {
     const ev = limpar(body);
@@ -91,7 +148,7 @@ async function api(req, env, ctx, url) {
   if (path === '/settings' && req.method === 'PUT') {
     const permitidos = ['nome_a', 'nome_b', 'resumo_hora', 'avisar_novo', 'resumo_noite'];
     for (const [k, v] of Object.entries(body || {})) if (permitidos.includes(k)) await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, String(v).slice(0, 40)).run();
-    return json((await lerNomes(env)).settings);
+    return json(publicos((await lerNomes(env)).settings));
   }
   if (path === '/subscribe' && req.method === 'POST') {
     const s = body.subscription;
@@ -118,6 +175,7 @@ async function marcarEnvio(env, chave, data, tipo) {
 }
 
 export async function processarLembretes(env, nowMs = Date.now()) {
+  await preparar(env);
   const agora = agoraLocal(nowMs);
   const eventos = (await listarEventos(env)).map((e) => ({ ...e, _rem: (e.reminders || '').split(',').filter((x) => x !== '').map(Number) }));
   const { nomes, settings } = await lerNomes(env);

@@ -178,28 +178,62 @@ function saudacao() {
   return m < 12 * 60 ? 'Bom dia' : m < 18 * 60 ? 'Boa tarde' : 'Boa noite';
 }
 
+// Iniciais de quem vai (N, L, ou as duas sobrepostas)
+function avatares(who) {
+  const n = nomes();
+  const um = (p) => `<span class="av av-${p}" title="${esc(n[p])}">${esc((n[p] || '?').charAt(0).toUpperCase())}</span>`;
+  return `<span class="avs">${who === 'ambos' ? um('a') + um('b') : um(who)}</span>`;
+}
+const hhmm = (t) => (t ? t.replace(/^0/, '') : '');
+function contagem(min) {
+  if (min <= 0) return { num: 'agora', rot: 'acontecendo' };
+  if (min < 60) return { num: `${min}`, rot: 'minutos' };
+  if (min < 1440) { const h = Math.floor(min / 60), r = min % 60; return { num: r ? `${h}h${String(r).padStart(2, '0')}` : `${h}h`, rot: h === 1 && !r ? 'hora' : 'para começar' }; }
+  const d = Math.round(min / 1440); return { num: `${d}`, rot: d === 1 ? 'dia' : 'dias' };
+}
+
 function vistaHoje() {
-  const { data: hoje, min } = agora();
+  const { data: hoje } = agora();
   const n = nomes();
   const { d, m } = parseYmd(hoje);
-  const evs = eventosFiltrados();
-  const prox = ocorrencias(evs, hoje, addDays(hoje, 14)).find((o) => o.ev.time ? localParaMs(o.data, o.ev.end_time || o.ev.time) > Date.now() : o.data > hoje);
+  const evs = S.eventos;
+  const doDia = ocorrencias(evs, hoje, hoje);
+  const pendentes = doDia.filter((o) => !o.ev.time || localParaMs(o.data, o.ev.end_time || o.ev.time) + (o.ev.end_time ? 0 : 3600000) > Date.now());
+  const prox = ocorrencias(evs, hoje, addDays(hoje, 30)).find((o) => o.ev.time && localParaMs(o.data, o.ev.time) + (o.ev.end_time ? 0 : 3600000) > Date.now() && (o.ev.end_time ? localParaMs(o.data, o.ev.end_time) : localParaMs(o.data, o.ev.time) + 3600000) > Date.now());
+
+  // Frase-resumo do dia
+  let resumo;
+  if (!doDia.length) resumo = 'Nenhum compromisso hoje. Um dia para descansar no Senhor.';
+  else if (!pendentes.length) resumo = `Os ${doDia.length > 1 ? doDia.length + ' compromissos' : 'compromissos'} de hoje já passaram. Bom descanso.`;
+  else {
+    const juntos = pendentes.filter((o) => o.ev.who === 'ambos').length;
+    resumo = `Hoje ${pendentes.length === 1 ? 'falta 1 compromisso' : `faltam ${pendentes.length} compromissos`}${juntos ? `, ${juntos === pendentes.length ? (juntos === 1 ? 'com vocês dois' : 'todos com vocês dois') : `${juntos} com vocês dois`}` : ''}.`;
+  }
+
   let html = `
     ${S.modo === 'demo' ? '<div class="modo-demo">Modo demonstração: os dados ficam só neste aparelho e as notificações só aparecem com o app aberto.</div>' : ''}
-    <h1 class="saudacao">${saudacao()}, ${esc(n[S.eu])}</h1>
-    <p class="hoje-data">${DIAS[weekday(hoje)]}, ${d} de ${MESES[m - 1]}</p>
-    ${filtroHTML()}`;
+    <header class="abertura">
+      <p class="abertura-data">${DIAS[weekday(hoje)]}, ${d} de ${MESES[m - 1]}</p>
+      <h1 class="saudacao">${saudacao()}, ${esc(n[S.eu])}</h1>
+      <p class="abertura-resumo">${esc(resumo)}</p>
+    </header>`;
+
   if (prox) {
-    const ini = prox.ev.time ? localParaMs(prox.data, prox.ev.time) : null;
-    const falta = ini ? Math.round((ini - Date.now()) / 60000) : null;
     const cat = CATEGORIAS[prox.ev.category] || CATEGORIAS.outro;
-    const txtFalta = falta == null ? fmtData(prox.data, hoje) : falta <= 0 ? '<strong>Acontecendo agora</strong>' : falta >= 1440 ? `<strong>${fmtData(prox.data, hoje)}</strong> às ${fmtHora(prox.ev.time)}` : `<strong>${fmtFalta(falta).replace(/^em/, 'Em')}</strong> · ${fmtData(prox.data, hoje)} às ${fmtHora(prox.ev.time)}`;
-    html += `<button class="proximo ${prox.ev.who} ev-abrir" data-id="${prox.ev.id}" data-d="${prox.data}" style="display:block;width:100%;text-align:left;border-top:0;border-right:0;border-bottom:0">
-      <div class="falta">Próximo · ${txtFalta}</div>
-      <h2>${ic(prox.ev.category)} ${esc(prox.ev.title)}</h2>
-      <div class="det">${esc(nomeQuem(prox.ev.who, n))}${prox.ev.location ? ' · ' + esc(prox.ev.location) : ''}</div>
+    const falta = Math.round((localParaMs(prox.data, prox.ev.time) - Date.now()) / 60000);
+    const c = contagem(falta);
+    const quando = `${fmtData(prox.data, hoje)}, ${hhmm(prox.ev.time)}${prox.ev.end_time ? '–' + hhmm(prox.ev.end_time) : ''}`;
+    html += `<button class="ingresso ev-abrir" data-id="${prox.ev.id}" data-d="${prox.data}" aria-label="Próximo: ${esc(prox.ev.title)}, ${esc(quando)}">
+      <span class="ingresso-canhoto"><span class="ingresso-rot">${falta <= 0 ? '' : 'faltam'}</span><span class="ingresso-num">${c.num}</span><span class="ingresso-rot">${c.rot}</span></span>
+      <span class="ingresso-corpo">
+        <span class="ingresso-tipo">${ic(prox.ev.category)} ${cat.nome}</span>
+        <span class="ingresso-tit">${esc(prox.ev.title)}</span>
+        <span class="ingresso-meta">${esc(quando)}${prox.ev.location ? `<br>${ic('local', 'mini')} ${esc(prox.ev.location)}` : ''}</span>
+        ${avatares(prox.ev.who)}
+      </span>
     </button>`;
   }
+
   if (!S.eventos.length) {
     const ex = ['Culto domingo 18h toda semana', `Célula quarta 20h pra ${n.b}`, 'Reunião de obreiros amanhã 20h', `Jantar com ${S.eu === 'a' ? n.b : n.a} sábado 20h`];
     html += `<section class="convite">
@@ -208,35 +242,49 @@ function vistaHoje() {
       <div class="exemplos">${ex.map((t) => `<button data-exemplo="${esc(t)}">${esc(t)}</button>`).join('')}</div>
     </section>`;
   }
-  html += diaHTML(hoje, 'Hoje', evs, true);
-  html += diaHTML(addDays(hoje, 1), 'Amanhã', evs, true);
-  for (let i = 2; i <= 6; i++) { const dt = addDays(hoje, i); if (ocorrencias(evs, dt, dt).length) html += diaHTML(dt, null, evs, false); }
-  return html;
-}
 
-function diaHTML(data, titulo, evs, mostrarVazio) {
-  const n = nomes();
-  const { data: hoje } = agora();
-  const lista = ocorrencias(evs, data, data);
-  const { d, m } = parseYmd(data);
-  const tit = titulo || `${DIAS[weekday(data)].replace(/^./, (c) => c.toUpperCase())}`;
-  let html = `<section class="dia"><div class="dia-cab"><h3>${esc(tit)}</h3><span>${DIAS_CURTO[weekday(data)]}, ${d}/${String(m).padStart(2, '0')}<button class="mais-dia" data-novo="${data}" aria-label="Marcar em ${d}/${m}">+</button></span></div>`;
-  if (!lista.length) {
-    return html + (mostrarVazio ? `<button class="dia-livre" data-novo="${data}">Nenhum compromisso. <u>Marcar algo</u></button>` : '') + '</section>';
+  if (doDia.length) html += secaoDia(hoje, 'Hoje', doDia, prox);
+  const amanha = addDays(hoje, 1), listaAm = ocorrencias(evs, amanha, amanha);
+  if (listaAm.length) html += secaoDia(amanha, 'Amanhã', listaAm, prox);
+
+  // Faixa da semana
+  html += `<section class="secao"><div class="secao-cab"><h2>Próximos dias</h2></div><div class="faixa">`;
+  for (let i = 0; i < 7; i++) {
+    const dt = addDays(hoje, i), l = ocorrencias(evs, dt, dt), p = parseYmd(dt);
+    html += `<button class="faixa-dia ${i === 0 ? 'hoje' : ''}" data-ir-dia="${dt}" aria-label="${DIAS[weekday(dt)]} ${p.d}: ${l.length} compromissos">
+      <span class="faixa-sem">${i === 0 ? 'hoje' : DIAS_CURTO[weekday(dt)]}</span><span class="faixa-num">${p.d}</span>
+      <span class="faixa-pts">${l.slice(0, 4).map((o) => `<i class="ponto ${o.ev.who}"></i>`).join('')}${l.length > 4 ? '<i class="mais">+</i>' : ''}</span>
+    </button>`;
   }
-  html += `<div class="raias"><div class="nomes"><div></div><div><i class="ponto a"></i>${esc(n.a)}</div><div><i class="ponto b"></i>${esc(n.b)}</div></div>`;
-  for (const o of lista) html += linhaEvento(o, hoje);
   return html + '</div></section>';
 }
 
-function linhaEvento({ ev, data }, hoje) {
-  const cat = CATEGORIAS[ev.category] || CATEGORIAS.outro;
-  const passou = ev.time && localParaMs(data, ev.end_time || ev.time) + (ev.end_time ? 0 : 60 * 60000) < Date.now();
-  const sub = [ev.end_time ? `até ${fmtHora(ev.end_time)}` : '', ev.location ? esc(ev.location) : '', ev.recur !== 'none' && ev.recur ? ic('repete', 'mini') : ''].filter(Boolean).join(' · ');
-  return `<div class="hora">${ev.time ? fmtHora(ev.time) : 'dia'}</div>
-    <button class="ev ${ev.who} ev-abrir ${passou ? 'passado' : ''}" data-id="${ev.id}" data-d="${data}">
-      <span class="t">${ic(ev.category)} ${esc(ev.title)}</span>${sub ? `<span class="s">${sub}</span>` : ''}
-    </button>`;
+function secaoDia(data, titulo, lista, prox) {
+  const { d, m } = parseYmd(data);
+  return `<section class="secao"><div class="secao-cab"><h2>${esc(titulo)}</h2><span>${DIAS_CURTO[weekday(data)]}, ${d}/${String(m).padStart(2, '0')}</span></div>
+    <div class="fio">${lista.map((o) => linhaEvento(o, prox)).join('')}</div></section>`;
+}
+
+function diaHTML(data, titulo, evs, mostrarVazio) {
+  const lista = ocorrencias(evs, data, data);
+  const { d, m } = parseYmd(data);
+  const tit = titulo || `${DIAS[weekday(data)].replace(/^./, (c) => c.toUpperCase())}`;
+  let html = `<section class="secao"><div class="secao-cab"><h2>${esc(tit)}</h2><span>${DIAS_CURTO[weekday(data)]}, ${d}/${String(m).padStart(2, '0')}<button class="mais-dia" data-novo="${data}" aria-label="Marcar em ${d}/${m}">${ic('mais')}</button></span></div>`;
+  if (!lista.length) return html + (mostrarVazio ? `<button class="dia-livre" data-novo="${data}">Dia livre</button>` : '') + '</section>';
+  return html + `<div class="fio">${lista.map((o) => linhaEvento(o, null)).join('')}</div></section>`;
+}
+
+function linhaEvento({ ev, data }, prox) {
+  const fim = ev.time ? localParaMs(data, ev.end_time || ev.time) + (ev.end_time ? 0 : 3600000) : null;
+  const passou = fim && fim < Date.now();
+  const destaque = prox && prox.ev.id === ev.id && prox.data === data;
+  const meta = [ev.location ? esc(ev.location) : '', ev.recur && ev.recur !== 'none' ? `${ic('repete', 'mini')} ${{ weekly: 'semanal', biweekly: 'quinzenal', monthly: 'mensal', yearly: 'anual' }[ev.recur] || ''}` : ''].filter(Boolean).join(' · ');
+  return `<button class="item q-${ev.who} ev-abrir ${passou ? 'passado' : ''} ${destaque ? 'destaque' : ''}" data-id="${ev.id}" data-d="${data}">
+    <span class="item-hora">${ev.time ? `<b>${hhmm(ev.time)}</b>${ev.end_time ? `<small>até ${hhmm(ev.end_time)}</small>` : ''}` : '<small>dia todo</small>'}</span>
+    <span class="item-no">${ic(ev.category)}</span>
+    <span class="item-corpo"><span class="item-tit">${esc(ev.title)}</span>${meta ? `<span class="item-meta">${meta}</span>` : ''}</span>
+    ${avatares(ev.who)}
+  </button>`;
 }
 
 function inicioSemana(data) { return addDays(data, -((weekday(data) + 6) % 7)); } // segunda-feira
@@ -318,6 +366,7 @@ function vistaAjustes() {
 
 function ligarEventosVista() {
   const app = $('#app');
+  app.querySelectorAll('[data-ir-dia]').forEach((b) => b.onclick = () => { const p = parseYmd(b.dataset.irDia); S.aba = 'mes'; S.mesRef = { y: p.y, m: p.m }; S.diaSel = b.dataset.irDia; render(); scrollTo(0, 0); });
   app.querySelectorAll('[data-novo]').forEach((b) => b.onclick = () => abrirNovo({ date: b.dataset.novo }));
   app.querySelectorAll('[data-exemplo]').forEach((b) => b.onclick = () => abrirNovo({ texto: b.dataset.exemplo, semFoco: true }));
   app.querySelectorAll('[data-filtro]').forEach((b) => b.onclick = () => { S.filtro = b.dataset.filtro; LS.set('filtro', S.filtro); render(); });

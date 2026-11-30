@@ -24,8 +24,8 @@
   --a:#8DB8E8; --a-bg:rgba(141,184,232,.15); --b:#E8A0C2; --b-bg:rgba(232,160,194,.15);
   --ambos-bg:#2B4470; --j:var(--impacto); --j-bg:rgba(224,174,63,.15);
   --perigo:#FF8E84; --ok:#7FD1A1;
-  --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
-  --ui: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  --serif: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", Arial, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px);
   /* Vidro (barras e botões) na cor secundária */
   --vidro: rgba(34,54,90,.58);
@@ -199,6 +199,65 @@ button.dia-livre u{color:var(--tinta);text-underline-offset:3px}
 .quem button[aria-pressed=true].a{border-color:var(--a)}.quem button[aria-pressed=true].b{border-color:var(--b)}
 .erro{color:var(--perigo);font-size:.9rem;min-height:1.2em}
 
+/* ---------- Tela inicial ---------- */
+.abertura{padding:6px 0 24px}
+.abertura-data{color:var(--suave);font-size:.92rem;margin:0 0 6px}
+.abertura .saudacao{font-size:2.35rem;margin:0}
+.abertura-resumo{font-size:1.06rem;color:var(--suave);max-width:30ch;margin:10px 0 0;line-height:1.45}
+
+/* Próximo compromisso: ingresso com canhoto */
+.ingresso{display:grid;grid-template-columns:100px minmax(0,1fr);width:100%;border:0;padding:0;background:none;text-align:left;color:inherit;margin:0 0 34px;position:relative}
+.ingresso-canhoto{--m:radial-gradient(circle 9px at 100% 0,#0000 97%,#000) top/100% 51% no-repeat,radial-gradient(circle 9px at 100% 100%,#0000 97%,#000) bottom/100% 51% no-repeat;-webkit-mask:var(--m);mask:var(--m)}
+.ingresso-corpo{--m:radial-gradient(circle 9px at 0 0,#0000 97%,#000) top/100% 51% no-repeat,radial-gradient(circle 9px at 0 100%,#0000 97%,#000) bottom/100% 51% no-repeat;-webkit-mask:var(--m);mask:var(--m)}
+.ingresso-canhoto{background:var(--impacto);color:var(--sobre-impacto);border-radius:20px 4px 4px 20px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 6px;gap:3px;text-align:center}
+.ingresso-num{font-family:var(--serif);font-size:2.3rem;line-height:1;font-weight:700;letter-spacing:-.02em}
+.ingresso-rot{font-size:.74rem;font-weight:600;opacity:.72;min-height:1em}
+.ingresso-corpo{background-color:var(--secundaria);border-radius:4px 20px 20px 4px;padding:16px 18px 18px 20px;display:flex;flex-direction:column;gap:5px;position:relative;background-image:linear-gradient(rgba(255,255,255,.2) 50%,transparent 50%);background-size:2px 10px;background-repeat:repeat-y;background-position:0 0}
+.ingresso-tipo{font-size:.82rem;color:var(--suave);display:flex;gap:6px;align-items:center;padding-right:64px}
+.ingresso-tit{font-family:var(--serif);font-size:1.5rem;font-weight:600;line-height:1.12;text-wrap:balance}
+.ingresso-meta{font-size:.92rem;color:var(--suave);line-height:1.5}
+.ingresso .avs{position:absolute;right:16px;top:14px}
+.ingresso .av{border-color:var(--secundaria)}
+
+/* Seções e linha do tempo */
+.secao{margin:0 0 30px}
+.secao-cab{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px;min-height:32px}
+.secao-cab h2{font-family:var(--serif);font-size:1.3rem;font-weight:600;margin:0}
+.secao-cab span{color:var(--suave);font-size:.85rem;display:flex;align-items:center;gap:10px}
+.fio{position:relative;display:grid;gap:2px}
+.fio::before{content:"";position:absolute;left:88px;top:22px;bottom:22px;width:2px;border-radius:1px;background:var(--linha)}
+.item{display:grid;grid-template-columns:60px 38px minmax(0,1fr) auto;column-gap:10px;align-items:center;width:100%;border:0;background:transparent;text-align:left;padding:9px 4px 9px 0;border-radius:16px;color:inherit;position:relative}
+.item:active{background:rgba(255,255,255,.05)}
+.item-hora{display:flex;flex-direction:column;align-items:flex-end;line-height:1.1;gap:2px}
+.item-hora b{font-family:var(--serif);font-size:1.22rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.item-hora small{font-size:.72rem;color:var(--suave);white-space:nowrap}
+.item-no{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--secundaria);border:2px solid var(--a);color:var(--a);box-shadow:0 0 0 4px var(--principal);position:relative;z-index:1}
+.item-no .ic{width:19px;height:19px}
+.q-b .item-no{border-color:var(--b);color:var(--b)}
+.q-ambos .item-no{border-color:transparent;color:var(--tinta);background:linear-gradient(var(--secundaria),var(--secundaria)) padding-box,linear-gradient(135deg,var(--a),var(--b)) border-box}
+.item-tit{font-weight:600;font-size:1.02rem;display:block;line-height:1.25}
+.item-meta{display:block;font-size:.82rem;color:var(--suave);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item.passado{opacity:.4}
+.item.destaque .item-no,.item.destaque.q-ambos .item-no{border-color:var(--impacto);color:var(--impacto);background:var(--secundaria);box-shadow:0 0 0 4px var(--principal),0 0 0 7px rgba(224,174,63,.22)}
+.avs{display:flex;flex:none}
+.av{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:.72rem;font-weight:800;color:var(--principal);border:2px solid var(--principal)}
+.av-a{background:var(--a)}.av-b{background:var(--b)}
+.av+.av{margin-left:-9px}
+
+/* Faixa dos próximos dias */
+.faixa{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.faixa-dia{border:1px solid var(--vidro-borda);background:var(--vidro);box-shadow:var(--vidro-brilho);border-radius:16px;padding:10px 0 9px;display:flex;flex-direction:column;align-items:center;gap:4px;color:inherit}
+.faixa-sem{font-size:.7rem;color:var(--suave)}
+.faixa-num{font-family:var(--serif);font-size:1.2rem;font-weight:600;line-height:1}
+.faixa-pts{display:flex;gap:2px;height:7px;align-items:center}
+.faixa-pts .ponto{width:6px;height:6px}
+.faixa-pts .mais{font-size:.62rem;color:var(--suave);font-style:normal;line-height:1}
+.faixa-dia.hoje{border-color:var(--impacto)}
+.faixa-dia.hoje .faixa-sem{color:var(--impacto)}
+.mais-dia{display:grid;place-items:center;padding:0;margin:0}
+.mais-dia .ic{width:16px;height:16px}
+button.dia-livre{color:var(--suave);padding:4px 0 0 70px}
+
 /* ---------- Ícones próprios ---------- */
 .ic{width:1.2em;height:1.2em;vertical-align:-.24em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .ic .d{fill:currentColor;fill-opacity:.18;stroke:none}
@@ -263,6 +322,26 @@ button.dia-livre u{color:var(--tinta);text-underline-offset:3px}
 .veu{background:rgba(5,10,20,.55)}
 .popup{background:rgba(5,10,20,.6)}
 .dica code{background:var(--principal)}
+
+/* ---------- Tipografia: SF Pro, a fonte do iPhone (padrão do iOS) ---------- */
+body{font-size:17px;font-weight:400;letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
+.saudacao,.abertura .saudacao,.entrada h1{font-size:2.125rem;font-weight:700;letter-spacing:-.025em;line-height:1.1}
+.entrada h1{font-size:2.5rem}
+.secao-cab h2,.nav-periodo h2{font-size:1.375rem;font-weight:700;letter-spacing:-.02em}
+.folha h2,.popup-card h2,.convite h2{font-size:1.75rem;font-weight:700;letter-spacing:-.022em}
+.ingresso-num{font-size:2.15rem;font-weight:700;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.ingresso-tit{font-size:1.4rem;font-weight:700;letter-spacing:-.02em}
+.item-hora b{font-size:1.15rem;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.faixa-num{font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums}
+.quem button{font-size:1.3rem;font-weight:600}
+.item-tit{font-weight:600;font-size:1.0625rem}
+.btn,.marcar,.rapido .salvar{font-weight:600;letter-spacing:-.01em}
+.marcar{font-size:1.0625rem}
+.abertura-resumo{font-size:1.0625rem}
+.abas button{font-size:.66rem;font-weight:500;letter-spacing:0}
+.abas button[aria-current=page]{font-weight:600}
+.grupo h3{font-weight:600}
+.campo>span,.item-meta,.ingresso-tipo{letter-spacing:-.005em}
 
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>

@@ -1,5 +1,5 @@
 // Service worker: funciona offline e recebe as notificações push.
-const CACHE = 'agenda-v2';
+const CACHE = 'agenda-v4';
 const ARQUIVOS = ['/', '/index.html', '/js/app.js', '/js/shared.js', '/js/icones.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/badge.png'];
 
 self.addEventListener('install', (e) => {

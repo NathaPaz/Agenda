@@ -4,6 +4,7 @@ import {
   ocorrencias, ocorreEm, participa, fmtData, fmtHora, fmtAntes, fmtFalta, nomeQuem,
   interpretar, mensagemLembrete,
 } from './shared.js';
+import { ic } from './icones.js';
 
 // ---------------- Estado ----------------
 const LS = {
@@ -195,7 +196,7 @@ function vistaHoje() {
     const txtFalta = falta == null ? fmtData(prox.data, hoje) : falta <= 0 ? '<strong>Acontecendo agora</strong>' : falta >= 1440 ? `<strong>${fmtData(prox.data, hoje)}</strong> às ${fmtHora(prox.ev.time)}` : `<strong>${fmtFalta(falta).replace(/^em/, 'Em')}</strong> · ${fmtData(prox.data, hoje)} às ${fmtHora(prox.ev.time)}`;
     html += `<button class="proximo ${prox.ev.who} ev-abrir" data-id="${prox.ev.id}" data-d="${prox.data}" style="display:block;width:100%;text-align:left;border-top:0;border-right:0;border-bottom:0">
       <div class="falta">Próximo · ${txtFalta}</div>
-      <h2>${cat.emoji} ${esc(prox.ev.title)}</h2>
+      <h2>${ic(prox.ev.category)} ${esc(prox.ev.title)}</h2>
       <div class="det">${esc(nomeQuem(prox.ev.who, n))}${prox.ev.location ? ' · ' + esc(prox.ev.location) : ''}</div>
     </button>`;
   }
@@ -231,10 +232,10 @@ function diaHTML(data, titulo, evs, mostrarVazio) {
 function linhaEvento({ ev, data }, hoje) {
   const cat = CATEGORIAS[ev.category] || CATEGORIAS.outro;
   const passou = ev.time && localParaMs(data, ev.end_time || ev.time) + (ev.end_time ? 0 : 60 * 60000) < Date.now();
-  const sub = [ev.end_time ? `até ${fmtHora(ev.end_time)}` : '', ev.location || '', ev.recur !== 'none' && ev.recur ? '↻' : ''].filter(Boolean).join(' · ');
+  const sub = [ev.end_time ? `até ${fmtHora(ev.end_time)}` : '', ev.location ? esc(ev.location) : '', ev.recur !== 'none' && ev.recur ? ic('repete', 'mini') : ''].filter(Boolean).join(' · ');
   return `<div class="hora">${ev.time ? fmtHora(ev.time) : 'dia'}</div>
     <button class="ev ${ev.who} ev-abrir ${passou ? 'passado' : ''}" data-id="${ev.id}" data-d="${data}">
-      <span class="t">${cat.emoji} ${esc(ev.title)}</span>${sub ? `<span class="s">${esc(sub)}</span>` : ''}
+      <span class="t">${ic(ev.category)} ${esc(ev.title)}</span>${sub ? `<span class="s">${sub}</span>` : ''}
     </button>`;
 }
 
@@ -366,9 +367,9 @@ function abrirNovo(inicial = {}) {
     <h2>Marcar na agenda</h2>
     <label class="campo" style="margin-top:12px"><span>O quê? Escreva ou toque no microfone do teclado para falar</span>
       <input id="n-texto" type="text" enterkeyhint="done" autocomplete="off" placeholder="Ex.: culto quinta 19h30"></label>
-    <div class="campo"><span>Tipo</span><div class="opcoes" id="n-tipo">${ATALHOS.map((a) => `<button type="button" data-v="${a.cat}">${CATEGORIAS[a.cat].emoji} ${CATEGORIAS[a.cat].nome}</button>`).join('')}</div></div>
-    <div class="campo"><span>Dia</span><div class="rolar" id="n-dia">${dias.map((d) => `<button type="button" data-v="${d}">${rotuloDia(d)}</button>`).join('')}<label class="outro-dia">📅 Outro<input type="date" id="n-data"></label></div></div>
-    <div class="campo"><span>Horário</span><div class="rolar" id="n-hora"><button type="button" data-v="">Dia todo</button>${HORAS.map((h) => `<button type="button" data-v="${h}">${fmtHora(h)}</button>`).join('')}<label class="outro-dia">🕐 Outro<input type="time" id="n-time"></label></div></div>
+    <div class="campo"><span>Tipo</span><div class="opcoes" id="n-tipo">${ATALHOS.map((a) => `<button type="button" data-v="${a.cat}">${ic(a.cat)} ${CATEGORIAS[a.cat].nome}</button>`).join('')}</div></div>
+    <div class="campo"><span>Dia</span><div class="rolar" id="n-dia">${dias.map((d) => `<button type="button" data-v="${d}">${rotuloDia(d)}</button>`).join('')}<label class="outro-dia">${ic('dia')} Outro<input type="date" id="n-data"></label></div></div>
+    <div class="campo"><span>Horário</span><div class="rolar" id="n-hora"><button type="button" data-v="">Dia todo</button>${HORAS.map((h) => `<button type="button" data-v="${h}">${fmtHora(h)}</button>`).join('')}<label class="outro-dia">${ic('hora')} Outro<input type="time" id="n-time"></label></div></div>
     <div class="campo"><span>Quem vai</span><div class="seg" id="n-quem"><button type="button" data-v="a"><i class="ponto a"></i>${esc(n.a)}</button><button type="button" data-v="b"><i class="ponto b"></i>${esc(n.b)}</button><button type="button" data-v="ambos"><i class="ponto ambos"></i>Juntos</button></div></div>
     <div class="resumo-novo" id="n-resumo"></div>
     <div class="acoes fixas"><button class="btn prim largo" id="n-salvar">Salvar</button><button class="btn" id="n-mais">Mais opções</button></div>
@@ -386,13 +387,13 @@ function abrirNovo(inicial = {}) {
       const titulo = r.title || (r.category !== 'outro' ? cat.nome : '');
       const partes = [
         `${fmtData(r.date, hoje)}${r.time ? ' às ' + fmtHora(r.time) + (r.end_time ? ' até ' + fmtHora(r.end_time) : '') : ', dia todo'}`,
-        r.who === 'ambos' ? `${n.a} e ${n.b}` : n[r.who],
-        r.recur !== 'none' ? RECUR_NOMES[r.recur] : '',
-        r.location ? '📍 ' + r.location : '',
-        r.reminders.length ? '🔔 ' + r.reminders.map(fmtAntes).join(' e ') : '🔕 sem lembrete',
+        esc(r.who === 'ambos' ? `${n.a} e ${n.b}` : n[r.who]),
+        r.recur !== 'none' ? ic('repete', 'mini') + ' ' + RECUR_NOMES[r.recur] : '',
+        r.location ? ic('local', 'mini') + ' ' + esc(r.location) : '',
+        r.reminders.length ? ic('sino', 'mini') + ' ' + r.reminders.map(fmtAntes).join(' e ') : ic('semSino', 'mini') + ' sem lembrete',
       ].filter(Boolean);
       $('#n-resumo', f).innerHTML = titulo
-        ? `<strong>${cat.emoji} ${esc(titulo)}</strong><span>${esc(partes.join(' · '))}</span>`
+        ? `<strong>${ic(r.category)} ${esc(titulo)}</strong><span>${partes.join(' · ')}</span>`
         : `<span>Escreva o que é, ou toque num tipo.</span>`;
       $('#n-salvar', f).disabled = !titulo;
       f.querySelectorAll('.rolar button[aria-pressed=true], .outro-dia.ativo').forEach((b) => b.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
@@ -434,6 +435,8 @@ function abrirNovo(inicial = {}) {
   });
 }
 $('#btn-marcar').addEventListener('click', () => abrirNovo());
+$('#btn-marcar').innerHTML = `${ic('mais', 'marcar-ic')} Marcar na agenda`;
+document.querySelectorAll('.abas button').forEach((b) => { const t = b.textContent.trim(); b.innerHTML = `${ic(b.dataset.aba)}${t}`; });
 
 async function salvarNovo(r) {
   const ev = { title: r.title, date: r.date, time: r.time, end_time: r.end_time, who: r.who, category: r.category, location: r.location || null, notes: r.notes || null, recur: r.recur, reminders: r.reminders };
@@ -468,15 +471,15 @@ function abrirDetalhe(ev, data) {
   const rem = remList(ev);
   const recorrente = ev.recur && ev.recur !== 'none';
   abrirFolha(`
-    <h2>${cat.emoji} ${esc(ev.title)}</h2>
+    <h2>${ic(ev.category)} ${esc(ev.title)}</h2>
     <ul class="info">
-      <li><span class="ic">🗓</span><span>${fmtData(data, hoje)}${ev.time ? `, ${fmtHora(ev.time)}${ev.end_time ? ' às ' + fmtHora(ev.end_time) : ''}` : ' · dia todo'}</span></li>
-      <li><span class="ic"><i class="ponto ${ev.who}"></i></span><span>${esc(nomeQuem(ev.who, n))}</span></li>
-      ${ev.location ? `<li><span class="ic">📍</span><span>${esc(ev.location)}</span></li>` : ''}
-      <li><span class="ic">🏷</span><span>${cat.nome}</span></li>
-      ${recorrente ? `<li><span class="ic">↻</span><span>${RECUR_NOMES[ev.recur]}</span></li>` : ''}
-      <li><span class="ic">🔔</span><span>${rem.length ? rem.map(fmtAntes).join(', ') : 'Sem lembrete'}</span></li>
-      ${ev.notes ? `<li><span class="ic">📝</span><span style="white-space:pre-wrap">${esc(ev.notes)}</span></li>` : ''}
+      <li>${ic('dia')}<span>${fmtData(data, hoje)}${ev.time ? `, ${fmtHora(ev.time)}${ev.end_time ? ' às ' + fmtHora(ev.end_time) : ''}` : ' · dia todo'}</span></li>
+      <li>${ic('pessoas', 'q-' + ev.who)}<span>${esc(nomeQuem(ev.who, n))}</span></li>
+      ${ev.location ? `<li>${ic('local')}<span>${esc(ev.location)}</span></li>` : ''}
+      <li>${ic('tipo')}<span>${cat.nome}</span></li>
+      ${recorrente ? `<li>${ic('repete')}<span>${RECUR_NOMES[ev.recur]}</span></li>` : ''}
+      <li>${rem.length ? ic('sino') : ic('semSino')}<span>${rem.length ? rem.map(fmtAntes).join(', ') : 'Sem lembrete'}</span></li>
+      ${ev.notes ? `<li>${ic('nota')}<span style="white-space:pre-wrap">${esc(ev.notes)}</span></li>` : ''}
     </ul>
     <div class="acoes">
       <button class="btn prim largo" id="d-editar">Editar</button>
@@ -514,7 +517,7 @@ function abrirFormulario(ev, id, doRapido = false) {
         <label class="campo"><span>Repete</span><select name="recur">${Object.entries(RECUR_NOMES).map(([k, v]) => `<option value="${k}" ${f0.recur === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
       <div class="dupla"><label class="campo"><span>Início</span><input type="time" name="time" value="${esc(f0.time || '')}"></label>
         <label class="campo"><span>Fim (opcional)</span><input type="time" name="end_time" value="${esc(f0.end_time || '')}"></label></div>
-      <div class="campo"><span>Tipo</span><div class="opcoes" id="f-cat">${Object.entries(CATEGORIAS).map(([k, c]) => `<button type="button" data-v="${k}">${c.emoji} ${c.nome}</button>`).join('')}</div></div>
+      <div class="campo"><span>Tipo</span><div class="opcoes" id="f-cat">${Object.entries(CATEGORIAS).map(([k, c]) => `<button type="button" data-v="${k}">${ic(k)} ${c.nome}</button>`).join('')}</div></div>
       <label class="campo"><span>Local</span><input name="location" value="${esc(f0.location || '')}" placeholder="Ex.: Templo sede"></label>
       <div class="campo"><span>Lembrar</span><div class="opcoes" id="f-rem">${OPC_LEMBRETE.map((m) => `<button type="button" data-v="${m}">${fmtAntes(m)}</button>`).join('')}</div></div>
       <label class="campo"><span>Anotações</span><textarea name="notes" placeholder="Texto bíblico, pauta, endereço…">${esc(f0.notes || '')}</textarea></label>
@@ -553,10 +556,10 @@ function aviso(texto, acao, fn) {
   clearTimeout(avisoTimer); avisoTimer = setTimeout(() => el.classList.remove('ver'), acao ? 6000 : 2800);
 }
 
-function mostrarPopup({ emoji, quando, titulo, texto, ev, data }) {
+function mostrarPopup({ quando, titulo, texto, ev, data }) {
   const camada = $('#camada-popup');
   camada.innerHTML = `<div class="popup" role="alertdialog" aria-modal="true" aria-labelledby="pp-t"><div class="popup-card">
-    <div class="emoji">${emoji}</div><div class="quando">${esc(quando)}</div><h2 id="pp-t">${esc(titulo)}</h2><p>${esc(texto)}</p>
+    <div class="pp-ic q-${ev ? ev.who : 'ambos'}">${ic(ev ? ev.category : 'sino', 'grande')}</div><div class="quando">${esc(quando)}</div><h2 id="pp-t">${esc(titulo)}</h2><p>${esc(texto)}</p>
     <div class="acoes"><button class="btn prim" id="pp-ok">Amém, entendi</button>${ev ? '<button class="btn" id="pp-adiar">Lembrar em 10 min</button>' : ''}</div></div></div>`;
   $('#pp-ok').onclick = () => { camada.innerHTML = ''; };
   $('#pp-adiar')?.addEventListener('click', () => { const ad = LS.get('adiados', []); ad.push({ id: ev.id, data, em: Date.now() + 10 * 60000 }); LS.set('adiados', ad); camada.innerHTML = ''; aviso('Vou lembrar de novo em 10 minutos'); });
@@ -566,7 +569,7 @@ function popupDoEvento(ev, data, antes) {
   const msg = mensagemLembrete(ev, data, antes, S.eu, nomes());
   const [linha, frase] = msg.body.split('\n');
   const cat = CATEGORIAS[ev.category] || CATEGORIAS.outro;
-  mostrarPopup({ emoji: cat.emoji, quando: linha.replace(/^[^,]+, /, '').replace(/^./, (c) => c.toUpperCase()), titulo: ev.title, texto: frase, ev, data });
+  mostrarPopup({ quando: linha.replace(/^[^,]+, /, '').replace(/^./, (c) => c.toUpperCase()), titulo: ev.title, texto: frase, ev, data });
 }
 function mostrarPopupDePush(d) {
   const ja = LS.get('popups', {});

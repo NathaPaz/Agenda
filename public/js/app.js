@@ -115,7 +115,11 @@ async function entrar() {
   if (p.toString()) history.replaceState(null, '', '/');
   setInterval(verificarLembretesLocais, 20000); verificarLembretesLocais();
   setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar(); verificarLembretesLocais(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { escondidoEm = Date.now(); return; }
+    if (escondidoEm && Date.now() - escondidoEm > 15 * 60000) tocarAbertura = true;
+    sincronizar(); verificarLembretesLocais();
+  });
 }
 async function sincronizar() { if (S.modo !== 'api') return render(); try { await Dados.carregar(); render(); } catch {} }
 
@@ -153,10 +157,23 @@ function telaEntrada(erro = '') {
 }
 
 // ---------------- Renderização ----------------
+// Abertura: toca só ao abrir o app (ou ao voltar depois de 15 min), nunca a cada troca de aba
+let tocarAbertura = true, escondidoEm = 0, fimAbertura;
 function render() {
   document.querySelectorAll('.abas button').forEach((b) => b.setAttribute('aria-current', b.dataset.aba === S.aba ? 'page' : 'false'));
   const v = { hoje: vistaHoje, semana: vistaSemana, mes: vistaMes, ajustes: vistaAjustes }[S.aba] || vistaHoje;
-  $('#app').innerHTML = v();
+  const app = $('#app');
+  app.classList.remove('abrindo');
+  app.innerHTML = v();
+  if (tocarAbertura && S.aba === 'hoje') {
+    tocarAbertura = false;
+    app.querySelectorAll('.fio .item').forEach((el, i) => el.style.setProperty('--i', Math.min(i, 7)));
+    app.querySelectorAll('.faixa-dia').forEach((el, i) => el.style.setProperty('--i', i));
+    void app.offsetWidth; // garante que a animação comece do zero
+    app.classList.add('abrindo');
+    clearTimeout(fimAbertura);
+    fimAbertura = setTimeout(() => app.classList.remove('abrindo'), 1600);
+  }
   ligarEventosVista();
 }
 

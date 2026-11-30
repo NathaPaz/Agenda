@@ -343,6 +343,29 @@ body{font-size:17px;font-weight:400;letter-spacing:-.01em;-webkit-font-smoothing
 .grupo h3{font-weight:600}
 .campo>span,.item-meta,.ingresso-tipo{letter-spacing:-.005em}
 
+/* ---------- Abertura: revela a tela inicial em uma única sequência ---------- */
+/* Saída rápida e assentamento suave (ease-out forte); estado final é o estilo normal, então sem animação tudo já aparece */
+:root{--assenta:cubic-bezier(.22,1,.36,1)}
+@keyframes ab-surge{from{opacity:0;transform:translateY(8px);filter:blur(4px)}}
+@keyframes ab-fio{from{transform:scaleY(0)}}
+@keyframes ab-canhoto{from{clip-path:inset(100% 0 0 0)}}
+@keyframes ab-corpo{from{opacity:0;transform:translateX(-10px)}}
+@keyframes ab-no{from{opacity:0;transform:scale(.85)}}
+.abrindo .abertura-data{animation:ab-surge .45s var(--assenta) backwards}
+.abrindo .abertura .saudacao{animation:ab-surge .5s var(--assenta) .05s backwards}
+.abrindo .abertura-resumo{animation:ab-surge .5s var(--assenta) .12s backwards}
+/* O ingresso: o canhoto dourado se enche de baixo para cima e a contagem surge dentro dele */
+.abrindo .ingresso-canhoto{animation:ab-canhoto .55s var(--assenta) .2s backwards}
+.abrindo .ingresso-canhoto>*{animation:ab-surge .4s var(--assenta) .42s backwards}
+.abrindo .ingresso-corpo{animation:ab-corpo .5s var(--assenta) .26s backwards}
+/* A linha do tempo: o fio desce e cada compromisso entra em sequência */
+.abrindo .fio::before{transform-origin:top;animation:ab-fio .7s var(--assenta) .38s backwards}
+.abrindo .fio .item{animation:ab-surge .42s var(--assenta) calc(.42s + var(--i, 0) * 55ms) backwards}
+.abrindo .fio .item .item-no{animation:ab-no .42s var(--assenta) calc(.42s + var(--i, 0) * 55ms) backwards}
+.abrindo .secao-cab{animation:ab-surge .4s var(--assenta) .36s backwards}
+.abrindo .faixa-dia{animation:ab-surge .38s var(--assenta) calc(.62s + var(--i, 0) * 30ms) backwards}
+.abrindo .convite{animation:ab-surge .5s var(--assenta) .2s backwards}
+
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>

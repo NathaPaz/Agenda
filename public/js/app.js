@@ -444,7 +444,7 @@ function abrirNovo(inicial = {}) {
     <div class="campo"><span>Horário</span><div class="rolar" id="n-hora"><button type="button" data-v="">Dia todo</button>${HORAS.map((h) => `<button type="button" data-v="${h}">${fmtHora(h)}</button>`).join('')}<label class="outro-dia">${ic('hora')} Outro<input type="time" id="n-time"></label></div></div>
     <div class="campo"><span>Quem vai</span><div class="seg" id="n-quem"><button type="button" data-v="a"><i class="ponto a"></i>${esc(n.a)}</button><button type="button" data-v="b"><i class="ponto b"></i>${esc(n.b)}</button><button type="button" data-v="ambos"><i class="ponto ambos"></i>Juntos</button></div></div>
     <div class="resumo-novo" id="n-resumo"></div>
-    <div class="acoes fixas"><button class="btn prim largo" id="n-salvar">Salvar</button><button class="btn" id="n-mais">Mais opções</button></div>
+    <div class="acoes fixas"><button class="btn" id="n-cancelar">Cancelar</button><button class="btn prim largo" id="n-salvar">Salvar</button><button class="btn" id="n-mais">Mais</button></div>
   `, (f) => {
     const texto = $('#n-texto', f);
     const desenhar = () => {
@@ -497,6 +497,7 @@ function abrirNovo(inicial = {}) {
     $('#n-time', f).onchange = (e) => { if (e.target.value) { r.time = e.target.value; m.time = true; r.reminders = lembretesPadrao(); desenhar(); } };
     f.querySelectorAll('#n-quem button').forEach((b) => b.onclick = () => { r.who = b.dataset.v; m.who = true; desenhar(); });
     const final = () => ({ ...r, title: r.title || CATEGORIAS[r.category].nome });
+    $('#n-cancelar', f).onclick = fecharFolha;
     $('#n-mais', f).onclick = () => { const d = final(); fecharFolha(); setTimeout(() => abrirFormulario(d, null), 270); };
     $('#n-salvar', f).onclick = async () => {
       if (salvando) return; salvando = true;
@@ -524,12 +525,51 @@ async function salvarNovo(r) {
 function abrirFolha(html, aoMontar) {
   const camada = $('#camada-folha');
   $('#aviso').classList.remove('ver');
-  camada.innerHTML = `<div class="veu"></div><div class="folha" role="dialog" aria-modal="true"><div class="alca"></div>${html}</div>`;
+  camada.innerHTML = `<div class="veu"></div><div class="folha" role="dialog" aria-modal="true">
+    <div class="folha-topo"><div class="alca" aria-hidden="true"></div><button type="button" class="fechar" aria-label="Fechar">${ic('fechar')}</button></div>${html}</div>`;
   const veu = $('.veu', camada), folha = $('.folha', camada);
   requestAnimationFrame(() => { veu.classList.add('aberto'); folha.classList.add('aberta'); });
   veu.onclick = fecharFolha;
+  $('.fechar', folha).onclick = fecharFolha;
+  arrastarParaFechar(folha, veu);
   aoMontar?.(folha);
 }
+
+// Arrastar a janela para baixo fecha (como no iPhone). Só vale quando a janela está no topo
+// e o gesto é vertical, para não atrapalhar a rolagem nem as fileiras de dias e horários.
+function arrastarParaFechar(folha, veu) {
+  let y0 = null, x0 = 0, dy = 0, trava = null, t0 = 0;
+  const soltar = () => {
+    if (trava === 'v') {
+      const vel = dy / Math.max(1, Date.now() - t0);
+      folha.style.transition = ''; veu.style.opacity = '';
+      folha.style.transform = '';
+      if (dy > 110 || (dy > 30 && vel > 0.5)) fecharFolha();
+    }
+    y0 = null; trava = null; dy = 0;
+  };
+  folha.addEventListener('touchstart', (e) => {
+    if (folha.scrollTop > 0) { y0 = null; return; }
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; trava = null; t0 = Date.now();
+  }, { passive: true });
+  folha.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    const t = e.touches[0], ddy = t.clientY - y0, ddx = t.clientX - x0;
+    if (!trava) {
+      if (Math.abs(ddy) < 6 && Math.abs(ddx) < 6) return;
+      trava = ddy > 0 && Math.abs(ddy) > Math.abs(ddx) && folha.scrollTop <= 0 ? 'v' : 'x';
+      if (trava === 'v') { folha.style.transition = 'none'; document.activeElement?.blur?.(); }
+    }
+    if (trava !== 'v') return;
+    e.preventDefault();
+    dy = Math.max(0, ddy);
+    folha.style.transform = `translateY(${dy}px)`;
+    veu.style.opacity = String(1 - Math.min(dy / 500, 0.7));
+  }, { passive: false });
+  folha.addEventListener('touchend', soltar);
+  folha.addEventListener('touchcancel', soltar);
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharFolha(); });
 function fecharFolha() {
   const camada = $('#camada-folha');
   const f = $('.folha', camada); if (!f) return;

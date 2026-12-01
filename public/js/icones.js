@@ -45,6 +45,7 @@ const DESENHOS = {
   semSino: P('M6 16.5V11a6 6 0 0 1 9.5-4.9M18 10.5v6l1.5 2H8') + P('M10 21h4M3.5 3.5l17 17'),
   nota: P('M6 3.5h8.5L19 8v12.5H6z') + P('M14 3.5V8.5h5M9 12.5h6M9 16h4'),
   mais: P('M12 5v14M5 12h14'),
+  fechar: P('M6.5 6.5l11 11M17.5 6.5l-11 11'),
 };
 
 export function ic(nome, cls = '') {

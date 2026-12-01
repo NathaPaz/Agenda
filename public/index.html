@@ -343,6 +343,28 @@ body{font-size:17px;font-weight:400;letter-spacing:-.01em;-webkit-font-smoothing
 .grupo h3{font-weight:600}
 .campo>span,.item-meta,.ingresso-tipo{letter-spacing:-.005em}
 
+/* ---------- Dias com agenda em destaque ---------- */
+.mes button,.faixa-dia{position:relative;color:var(--suave);background:transparent;border:1px solid transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.mes button{justify-content:flex-start;padding-top:7px;gap:6px}
+.mes-num,.faixa-num{font-variant-numeric:tabular-nums}
+.mes button.tem,.faixa-dia.tem{background:#2E4A7A;color:var(--tinta);border-color:rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 14px rgba(5,10,20,.35)}
+.mes button.tem .mes-num,.faixa-dia.tem .faixa-num{font-weight:700}
+.mes button.tem .mes-num{font-size:1.02rem}
+.marcas{display:flex;gap:2px;width:64%;height:4px}
+.marcas .m{flex:1;border-radius:2px;background:var(--a)}
+.marcas .m.b{background:var(--b)}
+.marcas .m.ambos{background:linear-gradient(90deg,var(--a) 50%,var(--b) 50%)}
+.qtd{position:absolute;top:3px;right:5px;font-size:.62rem;font-weight:700;color:var(--suave);font-variant-numeric:tabular-nums}
+.faixa-dia .qtd{top:4px;right:6px}
+.faixa-dia{gap:5px;padding-bottom:10px}
+.faixa-dia:not(.tem) .faixa-num{opacity:.75}
+.mes button.fora{opacity:.35}
+.mes button.hoje,.faixa-dia.hoje{border-color:var(--impacto)}
+.faixa-dia.hoje:not(.tem){border-style:dashed}
+.mes button.sel{background:var(--impacto);color:var(--sobre-impacto);border-color:var(--impacto)}
+.mes button.sel .qtd{color:var(--sobre-impacto);opacity:.7}
+.mes button.sel .marcas .m{box-shadow:0 0 0 1px rgba(21,33,58,.35)}
+
 /* ---------- Abertura: revela a tela inicial em uma única sequência ---------- */
 /* Saída rápida e assentamento suave (ease-out forte); estado final é o estilo normal, então sem animação tudo já aparece */
 :root{--assenta:cubic-bezier(.22,1,.36,1)}

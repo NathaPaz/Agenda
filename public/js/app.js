@@ -238,10 +238,11 @@ function vistaHoje() {
   if (prox) {
     const cat = CATEGORIAS[prox.ev.category] || CATEGORIAS.outro;
     const falta = Math.round((localParaMs(prox.data, prox.ev.time) - Date.now()) / 60000);
-    const c = contagem(falta);
+    const difDias = dayNum(prox.data) - dayNum(hoje);
+    const c = difDias >= 1 ? { num: `${difDias}`, rot: difDias === 1 ? 'dia' : 'dias' } : contagem(falta);
     const quando = `${fmtData(prox.data, hoje)}, ${hhmm(prox.ev.time)}${prox.ev.end_time ? '–' + hhmm(prox.ev.end_time) : ''}`;
     html += `<button class="ingresso ev-abrir" data-id="${prox.ev.id}" data-d="${prox.data}" aria-label="Próximo: ${esc(prox.ev.title)}, ${esc(quando)}">
-      <span class="ingresso-canhoto"><span class="ingresso-rot">${falta <= 0 ? '' : 'faltam'}</span><span class="ingresso-num">${c.num}</span><span class="ingresso-rot">${c.rot}</span></span>
+      <span class="ingresso-canhoto"><span class="ingresso-rot">${falta <= 0 ? '' : c.num === '1' || c.num === '1h' ? 'falta' : 'faltam'}</span><span class="ingresso-num">${c.num}</span><span class="ingresso-rot">${c.rot}</span></span>
       <span class="ingresso-corpo">
         <span class="ingresso-tipo">${ic(prox.ev.category)} ${cat.nome}</span>
         <span class="ingresso-tit">${esc(prox.ev.title)}</span>
@@ -268,12 +269,18 @@ function vistaHoje() {
   html += `<section class="secao"><div class="secao-cab"><h2>Próximos dias</h2></div><div class="faixa">`;
   for (let i = 0; i < 7; i++) {
     const dt = addDays(hoje, i), l = ocorrencias(evs, dt, dt), p = parseYmd(dt);
-    html += `<button class="faixa-dia ${i === 0 ? 'hoje' : ''}" data-ir-dia="${dt}" aria-label="${DIAS[weekday(dt)]} ${p.d}: ${l.length} compromissos">
+    html += `<button class="faixa-dia ${i === 0 ? 'hoje' : ''} ${l.length ? 'tem' : ''}" data-ir-dia="${dt}" aria-label="${DIAS[weekday(dt)]} ${p.d}: ${l.length} compromissos">
       <span class="faixa-sem">${i === 0 ? 'hoje' : DIAS_CURTO[weekday(dt)]}</span><span class="faixa-num">${p.d}</span>
-      <span class="faixa-pts">${l.slice(0, 4).map((o) => `<i class="ponto ${o.ev.who}"></i>`).join('')}${l.length > 4 ? '<i class="mais">+</i>' : ''}</span>
+      ${marcasDia(l)}
     </button>`;
   }
   return html + '</div></section>';
+}
+
+// Marca visual de um dia com agenda: uma barrinha por compromisso, na cor de quem vai
+function marcasDia(l) {
+  if (!l.length) return '';
+  return `<span class="marcas">${l.slice(0, 4).map((o) => `<i class="m ${o.ev.who}"></i>`).join('')}</span><span class="qtd">${l.length}</span>`;
 }
 
 function secaoDia(data, titulo, lista, prox) {
@@ -336,8 +343,7 @@ function vistaMes() {
     const dt = addDays(inicio, i);
     const p = parseYmd(dt);
     const lst = ocorrencias(evs, dt, dt);
-    const pts = lst.slice(0, 6).map((o) => `<i class="ponto ${o.ev.who}"></i>`).join('');
-    html += `<button data-dia="${dt}" class="${p.m !== m ? 'fora' : ''} ${dt === hoje ? 'hoje' : ''} ${dt === S.diaSel ? 'sel' : ''}" aria-label="${p.d} de ${MESES[p.m - 1]}, ${lst.length} compromissos">${p.d}<span class="pts">${pts}</span></button>`;
+    html += `<button data-dia="${dt}" class="${p.m !== m ? 'fora' : ''} ${dt === hoje ? 'hoje' : ''} ${dt === S.diaSel ? 'sel' : ''} ${lst.length ? 'tem' : ''}" aria-label="${p.d} de ${MESES[p.m - 1]}, ${lst.length ? lst.length + (lst.length > 1 ? ' compromissos' : ' compromisso') : 'livre'}"><span class="mes-num">${p.d}</span>${marcasDia(lst)}</button>`;
   }
   html += '</div>';
   html += diaHTML(S.diaSel, S.diaSel === hoje ? 'Hoje' : `${parseYmd(S.diaSel).d} de ${MESES[parseYmd(S.diaSel).m - 1]}`, evs, true);
